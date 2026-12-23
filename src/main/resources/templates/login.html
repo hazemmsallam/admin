@@ -1,27 +1,39 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/common :: head('Sign in')}"></head>
-<body>
-<div class="login-wrap">
-    <div class="card login-card">
-        <h1>🎟️ Ticketing Admin</h1>
-        <p class="muted">Sign in to manage the catalog.</p>
-
-        <div th:if="${param.error}" class="alert error">Invalid username or password.</div>
+<body class="entry">
+<main class="login-wrap">
+    <section class="login-art">
+        <span class="brand"><svg class="wordmark" viewBox="0 0 44 44" aria-hidden="true"><defs><linearGradient id="ink" x2=".9" y2="1"><stop stop-color="#ffae77"/><stop offset=".46" stop-color="#ff6291"/><stop offset="1" stop-color="#9b64ff"/></linearGradient></defs><path fill="url(#ink)" d="M3 15Q3 5 13 5h27l-4 10H26l-8 24H6l9-24Z"/><path fill="#ff886d" d="M29 20h11L29 39H18Z"/></svg>Ticketing<span class="admin-label">Admin</span></span>
+        <div class="login-intro">
+            <h2>Behind every<br/><em>great show.</em></h2>
+        </div>
+        <div th:replace="~{fragments/common :: stage}"></div>
+    </section>
+    <section class="login-card">
+        <div class="login-heading">
+            <div class="eyebrow">Admin workspace</div>
+            <button th:replace="~{fragments/common :: language}"></button>
+        </div>
+        <h1>Welcome back</h1>
+        <p class="muted">Sign in to manage events, halls and bookings.</p>
+        <div th:if="${param.error}" class="alert error" role="alert">Invalid username or password.</div>
         <div th:if="${param.logout}" class="alert success">You have been signed out.</div>
-
         <form th:action="@{/login}" method="post">
             <div class="field">
                 <label for="username">Username</label>
-                <input type="text" id="username" name="username" autofocus required/>
+                <input type="text" id="username" name="username" autocomplete="username" autofocus required/>
             </div>
             <div class="field">
                 <label for="password">Password</label>
-                <input type="password" id="password" name="password" required/>
+                <div class="password">
+                    <input type="password" id="password" name="password" autocomplete="current-password" required/>
+                    <button type="button" id="reveal" aria-label="Show password" aria-pressed="false"><svg class="glyph g-view" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><svg class="glyph g-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M8 6Q16 3 22 12l-3 4M5 8l-3 4q5 8 14 6"/></svg></button>
+                </div>
             </div>
-            <button type="submit" class="btn" style="width:100%">Sign in</button>
+            <button type="submit" class="btn">Sign in <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         </form>
-    </div>
-</div>
+    </section>
+</main>
 </body>
 </html>

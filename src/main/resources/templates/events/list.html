@@ -1,52 +1,49 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/common :: head('Events')}"></head>
 <body>
 <header th:replace="~{fragments/common :: topbar}"></header>
 <main class="container">
     <div th:replace="~{fragments/common :: flash}"></div>
     <div class="page-head">
-        <h1>Events</h1>
-        <a th:href="@{/events/new}" class="btn">New event</a>
+        <div><div class="eyebrow">Workspace</div><h1>Events</h1></div>
+        <a th:href="@{/events/new}" class="btn"><svg class="glyph g-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New event</a>
     </div>
-
-    <table>
-        <thead>
-        <tr><th></th><th>Name</th><th>Category</th><th>Starts</th><th>Hall</th><th>Status</th><th></th></tr>
-        </thead>
-        <tbody>
-        <tr th:each="e : ${events}">
-            <td style="width:72px">
-                <img th:if="${e.imageUrl() != null and !#strings.isEmpty(e.imageUrl())}"
-                     th:src="${e.imageUrl()}" alt=""
-                     style="width:56px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block"/>
-            </td>
-            <td>
-                <a th:href="@{/events/{id}(id=${e.id()})}" th:text="${e.name()}">Name</a>
-                <span th:if="${e.featured() != null and e.featured()}" class="badge"
-                      style="background:#fff2d9;color:#96650a;margin-left:6px">FEATURED</span>
-                <div th:if="${e.tagline() != null and !#strings.isEmpty(e.tagline())}"
-                     class="muted" style="font-size:.78rem;letter-spacing:.08em;text-transform:uppercase"
-                     th:text="${e.tagline()}">tagline</div>
-                <div th:if="${e.tags() != null and !#lists.isEmpty(e.tags())}" style="margin-top:4px">
-                    <span th:each="t : ${e.tags()}" class="badge"
-                          style="background:#eef1f6;color:#55607a;margin-right:3px;font-size:.68rem"
-                          th:text="${t}">tag</span>
-                </div>
-            </td>
-            <td th:text="${e.category()}">cat</td>
-            <td th:text="${e.startAt() != null ? #strings.replace(#strings.substring(e.startAt().toString(),0,16),'T',' ') : ''}">start</td>
-            <td th:text="${e.hallName()}">hall</td>
-            <td><span class="badge" th:classappend="${e.status()}" th:text="${e.status()}">STATUS</span></td>
-            <td class="actions">
-                <a th:href="@{/events/{id}(id=${e.id()})}" class="btn secondary small">Manage</a>
-            </td>
-        </tr>
-        <tr th:if="${#lists.isEmpty(events)}">
-            <td colspan="7" class="muted">No events yet.</td>
-        </tr>
-        </tbody>
-    </table>
+    <div class="collection-bar">
+        <input id="event-search" class="filter-input" type="search" placeholder="Search events, halls or categories" aria-label="Search events"/>
+        <select id="event-status" aria-label="Filter by status"><option value="">All statuses</option></select>
+        <select id="event-order" aria-label="Sort events"><option value="soon">Earliest first</option><option value="late">Latest first</option><option value="name">Name A–Z</option></select>
+        <div class="view-buttons" role="group" aria-label="Event view">
+            <button type="button" aria-label="Grid view" aria-pressed="true"><svg class="glyph g-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+            <button type="button" aria-label="List view" aria-pressed="false"><svg class="glyph g-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg></button>
+        </div>
+        <span id="result-count" class="muted" role="status"></span>
+    </div>
+    <section id="event-cards" aria-label="Events">
+      <article class="event-tile" th:each="e : ${events}" th:data-date="${e.startAt()}" th:data-status="${e.status()}">
+        <a class="event-cover" th:data-category="${e.category()}" th:href="@{/events/{id}(id=${e.id()})}" data-i18n-skip-label th:aria-label="${e.name()}">
+            <img th:if="${!#strings.isEmpty(e.imageUrl())}" th:src="${e.imageUrl()}" alt="" loading="lazy"/>
+            <span class="state" th:data-status="${e.status()}" th:text="${e.status()}"></span>
+            <span class="sales-ended" th:if="${e.endAt() != null and !e.endAt().isAfter(now)}">Ended · sales closed</span>
+            <span class="featured" th:if="${e.featured() == true}">Featured</span>
+        </a>
+        <div class="event-info">
+          <div class="eyebrow" th:attr="translate=${e.category() != null ? 'no' : 'yes'}" th:text="${e.category() ?: 'Event'}"></div>
+          <h2><a th:href="@{/events/{id}(id=${e.id()})}" translate="no" th:text="${e.name()}"></a></h2>
+          <p th:if="${e.tagline()}" translate="no" th:text="${e.tagline()}"></p>
+          <div class="location"><svg class="glyph g-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2"/></svg><time th:datetime="${e.startAt()}" th:text="${e.startAt() != null ? #strings.replace(#strings.substring(e.startAt().toString(),0,16),'T',' ') + ' UTC' : 'Date pending'}"></time></div>
+          <p class="location"><svg class="glyph g-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span translate="no" th:text="${e.hallName()}"></span></p>
+            <p th:if="${layoutsEnabled == true and e.layoutName() != null}">Layout · <span translate="no" th:text="${e.layoutName()}"></span></p>
+            <div><span class="tag" th:each="t : ${e.tags()}" translate="no" th:text="${t}"></span></div>
+        </div>
+        <footer>
+            <a class="btn small" th:href="@{/events/{id}(id=${e.id()})}">Manage <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+            <a th:href="@{/events/{id}/pricing(id=${e.id()})}">Pricing</a>
+            <a th:href="@{/bookings(eventId=${e.id()})}">Bookings</a>
+        </footer>
+      </article>
+    </section>
+    <div id="no-events" class="card" hidden>No matching events.</div>
 </main>
 </body>
 </html>

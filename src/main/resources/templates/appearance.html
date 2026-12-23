@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/common :: head('Appearance')}"></head>
+<body>
+<link rel="stylesheet" th:href="@{/css/appearance.css(v=1)}"/>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container appearance">
+    <div class="page-head">
+        <div>
+            <a class="eyebrow" th:href="@{${back}}" th:text="${eventScope ? '← Back to event' : '← Back to layout'}"></a>
+            <h1>Appearance</h1>
+            <p class="subject"><strong translate="no" th:text="${eventScope ? appearance.name() : hall.name()}"></strong>
+                <span th:attr="translate=${hall.layoutName() != null ? 'no' : 'yes'}" th:text="${hall.layoutName() ?: 'Original layout'}"></span></p>
+        </div>
+        <a class="btn secondary small" th:if="${eventScope}" th:href="@{/halls/{id}/appearance(id=${hall.id()})}">Edit layout defaults</a>
+    </div>
+    <div class="appearance-grid">
+        <section class="card viewer-card" aria-label="3D preview">
+            <header>
+                <h2>Live preview</h2>
+                <nav aria-label="Preview camera" id="cameraControls">
+                    <button id="fit3" type="button" aria-pressed="true">Hall</button>
+                    <button id="top3" type="button" aria-pressed="false">Top</button>
+                    <button id="inside3" type="button" aria-pressed="false">Inside</button>
+                </nav>
+            </header>
+            <div class="viewport">
+                <div id="scene" th:data-module="@{/viewer/v1/studio-camera.js}"></div>
+                <p id="viewerStatus" role="status">Preparing the venue…</p>
+                <div class="zoom-tools">
+                    <button type="button" data-camera="zoomIn" aria-label="Zoom in">+</button>
+                    <button type="button" data-camera="zoomOut" aria-label="Zoom out">−</button>
+                </div>
+            </div>
+            <footer>
+                <span th:with="seats=${hall.seats()?.size() ?: 0}, sections=${hall.sections()?.size() ?: 0}"
+                      th:text="|${seats} ${seats == 1 ? 'seat' : 'seats'} · ${sections} ${sections == 1 ? 'section' : 'sections'}|"></span>
+                <span id="cameraTip">Drag to rotate · Scroll to zoom</span>
+            </footer>
+        </section>
+        <form id="appearanceForm" class="card" th:data-event="${eventScope}" autocomplete="off">
+            <header>
+                <h2 th:text="${eventScope ? 'Event style' : 'Layout style'}"></h2>
+                <span id="styleSource"></span>
+            </header>
+            <p class="scope-note" th:text="${eventScope
+                ? 'Changes apply only to this event when its seat map is in 3D.'
+                : 'Applies to 3D events using this layout unless they have their own style.'}"></p>
+            <fieldset class="looks">
+                <legend>Presets</legend>
+                <div>
+                    <button type="button" data-preset="original"><i></i>Original</button>
+                    <button type="button" data-preset="gala"><i></i>Gala</button>
+                    <button type="button" data-preset="rose"><i></i>Rose</button>
+                    <button type="button" data-preset="concert"><i></i>Concert</button>
+                </div>
+            </fieldset>
+            <div class="style-fields">
+                <label><span id="finishLabel">Room finish</span>
+                    <select id="finish">
+                        <option value="ORIGINAL">Original</option><option value="GOLD">Gold</option>
+                        <option value="ROSE">Rose</option><option value="NIGHT">Night</option>
+                    </select>
+                </label>
+                <label>Metal trim
+                    <select id="trim">
+                        <option value="ORIGINAL">Original</option>
+                        <option value="GOLD">Gold</option><option value="SILVER">Silver</option>
+                    </select>
+                </label>
+                <label>Seat fabric
+                    <select id="upholstery">
+                        <option value="SECTION">Section colors</option><option value="BURGUNDY">Burgundy</option>
+                        <option value="NAVY">Navy</option><option value="EMERALD">Emerald</option>
+                    </select>
+                </label>
+                <label>Stage backdrop
+                    <select id="stage">
+                        <option value="ORIGINAL">Original</option><option value="VELVET">Velvet</option>
+                        <option value="MIDNIGHT">Midnight</option><option value="IVORY">Ivory</option>
+                    </select>
+                </label>
+                <label>Lighting
+                    <select id="lighting">
+                        <option value="ORIGINAL">Original</option><option value="WARM">Warm</option>
+                        <option value="COOL">Cool</option><option value="CONCERT">Concert</option>
+                    </select>
+                </label>
+                <label>Intensity <output id="intensityValue" for="intensity"></output>
+                    <input id="intensity" type="range" min="50" max="150" step="1" value="100"/>
+                </label>
+            </div>
+            <footer>
+                <button id="resetAppearance" class="btn small secondary" type="button"
+                        th:text="${eventScope ? 'Use layout style' : 'Restore original'}"></button>
+                <button id="saveAppearance" class="btn small" type="submit" disabled>Save appearance</button>
+            </footer>
+            <div class="save-info">
+                <span id="appearanceStatus" role="status"></span>
+                <button id="undoAppearance" type="button" hidden>Discard edits</button>
+            </div>
+        </form>
+    </div>
+    <script type="application/json" id="appearanceData" th:inline="javascript">[[${appearance}]]</script>
+    <script type="application/json" id="hallData" th:inline="javascript">[[${hall}]]</script>
+    <script type="module" th:src="@{/js/appearance.js(v=3)}"></script>
+</main>
+</body>
+</html>

@@ -3,29 +3,172 @@
 <head th:replace="~{fragments/common :: head('Hall')}"></head>
 <body>
 <header th:replace="~{fragments/common :: topbar}"></header>
-<main class="container hall-page">
+<main class="container hall-page" th:with="physicalId=${ownerId ?: hall.id()}">
     <div th:replace="~{fragments/common :: flash}"></div>
     <div class="page-head">
-        <h1 th:text="${hall.name()}">Hall</h1>
+        <h1 th:text="${hall.name()}" translate="no">Hall</h1>
         <div>
-            <a th:href="@{/halls/{id}/edit(id=${hall.id()})}" class="btn secondary">Edit</a>
+            <a th:if="${hall.seated()}" th:href="@{/halls/{id}/appearance(id=${hall.id()})}" class="btn secondary">Appearance</a>
+            <a th:href="@{/halls/{id}/edit(id=${physicalId})}" class="btn secondary">Edit hall</a>
             <a th:href="@{/halls}" class="btn secondary">Back</a>
         </div>
     </div>
 
     <div class="card">
-        <p><strong>Address:</strong> <span th:text="${hall.address()} ?: '—'">—</span></p>
-        <p><strong>Capacity:</strong> <span th:text="${hall.capacity()}">0</span></p>
-        <p><strong>Type:</strong> <span th:text="${hall.seated()} ? 'Seated' : 'General admission'">type</span></p>
-        <p th:if="${hall.seated()}"><strong>Layout:</strong>
-            <span th:text="${hall.numRows()} + ' rows × ' + ${hall.numColumns()} + ' columns'">grid</span></p>
+        <p><strong>Address:</strong> <span translate="no" th:text="${hall.address()} ?: '—'">—</span></p>
+        <p><strong th:text="${hall.seated()} ? 'Layout capacity' : 'Capacity'">Capacity</strong> · <span th:text="${hall.capacity()}">0</span></p>
+        <p><strong>Type:</strong> <span th:text="${hall.seated()} ? 'With venue map' : 'Capacity only'">type</span></p>
+        <p th:if="${hall.seated() and layouts == null}"><strong>Layout:</strong>
+            <span th:text="${hall.numRows()!=null and hall.numColumns()!=null ? hall.numRows() + ' rows × ' + hall.numColumns() + ' columns' : 'Custom layout'}">grid</span></p>
     </div>
 
-    <section class="layout-panel mt" th:if="${hall.seated()}">
+    <div class="alert error mt" role="alert" th:if="${layoutListError}" th:text="${layoutListError}"></div>
+    <section id="hallLayouts" class="layout-library card mt" th:if="${layouts != null}" aria-labelledby="layouts-title">
+        <div class="library-header">
+            <div>
+                <h2 id="layouts-title">Layouts</h2>
+                <p>New events start with the default layout. Existing events keep their selected layout.</p>
+            </div>
+            <button class="btn small" type="button" data-new-layout>+ New layout</button>
+        </div>
+        <ul>
+            <li th:each="layout : ${layouts}" th:attr="aria-current=${layout.id() == hall.id() ? 'true' : 'false'}">
+                <div class="library-name">
+                    <strong th:text="${layout.name()}" translate="no">Original layout</strong>
+                    <span class="library-default" th:if="${layout.defaultLayout()}">Default</span>
+                    <span th:if="${layout.inUse()}">In use</span>
+                    <small th:text="|${layout.capacity()} capacity · ${layout.seatCount()} seats · ${layout.tableCount()} tables|"></small>
+                </div>
+                <div class="library-actions">
+                    <a th:if="${layout.id() == hall.id()}" href="#layoutEditor">Current layout ↓</a>
+                    <a th:unless="${layout.id() == hall.id()}" class="btn secondary small"
+                       th:href="@{/halls/{id}(id=${layout.id()})}" data-open-layout>Open</a>
+                    <button class="btn secondary small" type="button" th:data-source="${layout.name()}"
+                            th:data-clone-url="@{/halls/{id}/layouts/clone(id=${layout.id()})}"
+                            th:aria-label="|Clone ${layout.name()}|">
+                        <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                            <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1"/>
+                        </svg>Clone
+                    </button>
+                    <form th:unless="${layout.defaultLayout()}" method="post"
+                          th:action="@{/halls/{id}/layouts/default(id=${layout.id()})}">
+                        <button class="btn secondary small" type="submit" th:aria-label="|Set ${layout.name()} as default|">Set as default</button>
+                    </form>
+                </div>
+            </li>
+        </ul>
+        <dialog aria-labelledby="layout-dialog-title" aria-describedby="layout-dialog-note">
+            <form method="post" th:action="@{/halls/{id}/layouts(id=${physicalId})}">
+                <h2 id="layout-dialog-title">New layout</h2>
+                <p id="layout-dialog-note"></p>
+                <div class="field">
+                    <label for="layout-name">Layout name</label>
+                    <input type="text" id="layout-name" name="name" required maxlength="100" pattern=".*\S.*"
+                           placeholder="Banquet" autocomplete="off" autofocus/>
+                </div>
+                <label class="library-choice">
+                    <input type="checkbox" name="defaultLayout" value="true"/> Use as the default for new events
+                </label>
+                <div class="library-actions">
+                    <button type="button" class="btn secondary" data-cancel>Cancel</button>
+                    <button type="submit" class="btn">Create layout</button>
+                </div>
+            </form>
+        </dialog>
+    </section>
+
+    <details id="hallGallery" class="mt hall-gallery" th:if="${hallImages != null}"
+             th:data-upload="@{/events/upload-image}" th:data-preview="@{/halls/images/}"
+             th:data-save="@{/halls/{id}/images(id=${physicalId})}">
+        <summary>
+            <span class="hg-cover">
+                <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/>
+                    <path d="m3 17 5-4 3 3 5-6 5 5"/>
+                </svg>
+                <img hidden alt=""/>
+            </span>
+            <strong>Venue photos</strong>
+            <span class="hg-count"></span>
+            <span class="hg-unsaved" hidden>Unsaved</span>
+            <span class="hg-toggle">Manage gallery</span>
+            <svg class="glyph hg-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <div class="hg-body">
+            <div hidden><span th:each="url : ${hallImages}" th:data-path="${url}"></span></div>
+            <div class="hg-guide">
+                <div>
+                    <p>The first photo opens the mobile gallery. Use the arrows to change the order.</p>
+                    <small>Up to 10 photos · JPG, PNG, WebP or GIF · 10 MB each</small>
+                </div>
+                <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" hidden aria-label="Choose venue photos"/>
+                <button class="btn secondary small hg-add" type="button">+ Add photos</button>
+            </div>
+            <ol class="hg-images" aria-label="Venue photos in display order"></ol>
+            <div class="hg-footer">
+                <p class="hg-status" role="status" aria-live="polite"></p>
+                <button type="button" class="btn secondary small hg-discard" disabled>Discard</button>
+                <button type="button" class="btn small hg-save" disabled>Save photos</button>
+            </div>
+            <dialog aria-labelledby="galleryPreviewTitle">
+                <div><strong id="galleryPreviewTitle">Photo preview</strong><button type="button" class="btn secondary small" autofocus>Close</button></div>
+                <img alt=""/>
+            </dialog>
+        </div>
+    </details>
+
+    <details id="hallVideo" class="mt hall-gallery hall-video" th:data-api="@{/halls/{id}/video(id=${physicalId})}">
+        <summary>
+            <span class="hg-cover">
+                <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="4" width="20" height="16" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor"/>
+                </svg>
+            </span>
+            <strong>Venue video</strong>
+            <span class="hg-count">Loading…</span>
+            <span class="hg-unsaved" hidden>Unsaved</span>
+            <span class="hg-toggle">Manage video</span>
+            <svg class="glyph hg-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <div class="hg-body">
+            <div class="hv-current">
+                <span>One video appears alongside the venue photos for every event in this hall.</span>
+                <a class="hv-watch" target="_blank" rel="noopener noreferrer" hidden>Open saved video ↗</a>
+            </div>
+            <fieldset disabled>
+                <legend>Video source</legend>
+                <div class="hv-choices">
+                    <label><input type="radio" name="videoSource" value="NONE"/>None</label>
+                    <label><input type="radio" name="videoSource" value="YOUTUBE"/>YouTube link</label>
+                    <label><input type="radio" name="videoSource" value="SERVICE"/>Upload MP4</label>
+                </div>
+                <label class="hv-link" hidden>
+                    YouTube video URL
+                    <input type="url" autocomplete="off" maxlength="2048" class="filter-input" placeholder="https://youtu.be/…"/>
+                </label>
+                <div class="hv-upload" hidden>
+                    <div>
+                        <input type="file" hidden accept=".mp4,video/mp4" aria-label="Choose a video file"/>
+                        <button type="button" class="btn secondary small hv-picker">Choose MP4</button>
+                        <span class="hv-filename">MP4 · Up to 30 MiB</span>
+                    </div>
+                    <video controls playsinline muted preload="metadata" hidden aria-label="Selected video preview"></video>
+                </div>
+            </fieldset>
+            <div class="hg-footer">
+                <p class="hg-status" role="status" aria-live="polite"></p>
+                <button type="button" class="btn secondary small hv-retry" hidden>Retry</button>
+                <button type="button" class="btn secondary small hv-discard" disabled>Discard</button>
+                <button type="button" class="btn small hv-save" disabled>Save video</button>
+            </div>
+        </div>
+    </details>
+
+    <section class="layout-panel mt" id="layoutEditor" th:if="${hall.seated()}">
         <div class="layout-toolbar">
             <div>
-                <h2>Seat layout</h2>
-                <p class="muted" th:text="${hall.seats().size()} + ' seats across ' + ${hall.numRows()} + ' rows'">
+                <h2 th:attr="translate=${layouts != null ? 'no' : 'yes'}" th:text="${layouts != null ? hall.layoutName() : 'Seat layout'}">Seat layout</h2>
+                <p class="muted" th:text="${hall.seats().size() + ' seats' + (hall.numRows()!=null ? ' across ' + hall.numRows() + ' rows' : '')}">
                     40 seats across 5 rows
                 </p>
             </div>
@@ -45,7 +188,9 @@
         </div>
 
         <div class="layout-actions">
-            <button type="button" id="btnEdit" class="btn small">Edit mode</button>
+            <button type="button" id="btnEdit" class="btn secondary small">Edit mode</button>
+            <button type="button" id="venueV2Button" class="btn small" th:data-url="@{/venue-studio.html(mode='admin')}" th:data-hall="${hall.name()}"><svg class="glyph g-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2q1 9 10 10-9 1-10 10Q11 13 2 12q9-1 10-10Z"/></svg>V2 Editor</button>
+            <button type="button" id="venueDesignerButton" class="btn small hidden" th:data-style="${hall.venueStyle()}">Venue Designer</button>
             <button type="button" id="btnSave" class="btn small hidden">Save layout</button>
             <button type="button" id="btnCancel" class="btn secondary small hidden">Cancel</button>
             <button type="button" id="btnExportLayout" class="btn secondary small">Export JSON</button>
@@ -208,9 +353,14 @@
 
         <div class="layout-tools hidden" id="tableTools" aria-label="Layout objects (non-bookable)" data-tab="3">
             <span class="tools-label">Objects</span>
+            <button type="button" id="btnGenerateTables" class="btn small">Generate tables</button>
             <button type="button" id="btnAddSquare" class="btn secondary small">+ Square</button>
             <button type="button" id="btnAddRect" class="btn secondary small">+ Rectangle</button>
             <button type="button" id="btnAddCircle" class="btn secondary small">+ Circle</button>
+            <button type="button" id="btnEntrance" class="btn secondary small">+ Entrance label</button>
+            <button type="button" id="btnGateLine" class="btn secondary small">+ Gate line</button>
+            <button type="button" id="btnGateRecess" class="btn secondary small">+ Gate recess</button>
+            <button type="button" id="btnGate" class="btn secondary small">+ Gate</button>
             <button type="button" id="btnAddScreen" class="btn secondary small">+ Screen</button>
             <span class="tools-sep"></span>
             <button type="button" id="btnDelTable" class="btn danger small">Delete object</button>
@@ -229,6 +379,9 @@
             <button type="button" id="btnSectionPentagon" class="btn secondary small">+ Pentagon</button>
             <button type="button" id="btnSectionHexagon" class="btn secondary small">+ Hexagon</button>
             <button type="button" id="btnSectionCurve" class="btn secondary small">+ Curve</button>
+            <button type="button" id="btnStageDraw" class="btn secondary small">Draw stage</button>
+            <button type="button" id="btnStageUndo" class="btn secondary small hidden">Undo point</button>
+            <button type="button" id="btnStageReset" class="btn secondary small">Default stage</button>
             <button type="button" id="btnSectionDraw" class="btn secondary small">Free-draw</button>
             <button type="button" id="btnSectionFinish" class="btn small hidden">Finish</button>
             <span class="tools-sep"></span>
@@ -292,6 +445,10 @@
                 <select id="tObjectType">
                     <option value="TABLE">Table</option>
                     <option value="SCREEN">Screen / TV</option>
+                    <option value="ENTRANCE">Entrance label</option>
+                    <option value="GATE">Gate</option>
+                    <option value="GATE_LINE">Gate line</option>
+                    <option value="GATE_RECESS">Gate recess</option>
                 </select>
             </div>
             <div id="tShapeField">
@@ -334,8 +491,8 @@
                 <div class="sel-label" id="selLabel">—</div>
             </div>
             <div>
-                <label for="inSection">Section name</label>
-                <input type="text" id="inSection" maxlength="80" placeholder="e.g. Left wing"/>
+                <label for="inSection">Section</label>
+                <select id="inSection" aria-label="Seat section"></select>
             </div>
             <div>
                 <label for="inRotation">Rotation <span id="rotVal">0</span>°</label>
@@ -417,31 +574,41 @@
 
             <div class="canvas-zoom" id="canvasZoomControls" role="group" aria-label="Canvas zoom">
                 <button type="button" class="btn secondary small" id="canvasZoomOut" aria-label="Zoom out">−</button>
-                <input type="range" id="canvasZoom" min="25" max="1000" step="1" value="100" aria-label="Zoom percentage">
+                <input type="range" id="canvasZoom" min="5" max="1000" step="1" value="100" aria-label="Zoom percentage">
                 <button type="button" class="btn secondary small" id="canvasZoomIn" aria-label="Zoom in">+</button>
                 <button type="button" class="btn secondary small" id="canvasZoomReset" aria-label="Reset zoom to 100%">100%</button>
+                <button type="button" class="btn secondary small" id="canvasFit">Fit view</button>
             </div>
 
-            <div class="seat-canvas" id="seatCanvas"
+            <div class="seat-canvas" id="seatCanvas" th:data-table-sales="${tableSalesEnabled == true}"
+                 th:data-stands="${standsJson}"
                  th:attr="data-hall-id=${hall.id()}, data-w=${hall.layoutWidth()}, data-h=${hall.layoutHeight()},
                           data-seats-url=@{/halls/{id}/seats(id=${hall.id()})}, data-cols=${hall.numColumns()}">
                 <div class="stage-abs">Stage</div>
-                <span th:each="s : ${hall.seats()}"
+                <span th:each="s : ${hall.seats()}" translate="no"
                       class="seat-chip"
                       th:attr="data-id=${s.id()}, data-x=${s.layoutX()}, data-y=${s.layoutY()},
                                data-w=${s.layoutWidth()}, data-h=${s.layoutHeight()},
                                data-rot=${s.rotationDegrees()}, data-section=${s.sectionName()}, data-section-id=${s.sectionId()},
                                data-row=${s.rowIndex()}, data-col=${s.seatNumber()},
+                               data-assignment-block=${s.assignmentBlock()}, data-assignment-position=${s.assignmentPosition()},
+                               data-table-key=${tableSalesEnabled == true ? s.tableKey() : null},
+                               data-stand-key=${standsJson != null ? s.standKey() : null},
                                data-label=${s.label()}, data-rowlabel=${s.rowLabel()}"
                       th:title="${s.label()}"
                       th:text="${s.label()}">A1</span>
-                <span th:each="t : ${hall.layoutObjects()}"
+                <span th:each="t : ${hall.layoutObjects()}" translate="no"
                       class="table-chip"
                       th:classappend="|${t.objectType()} ${t.shape()}|"
                       th:attr="data-id=${t.id()}, data-object-type=${t.objectType()}, data-shape=${t.shape()},
                                data-x=${t.layoutX()}, data-y=${t.layoutY()},
                                data-w=${t.layoutWidth()}, data-d=${t.layoutDepth()},
                                data-z=${t.layoutZ()}, data-height=${t.objectHeight()},
+                               data-table-key=${tableSalesEnabled == true ? t.tableKey() : null},
+                               data-section-id=${tableSalesEnabled == true ? t.sectionId() : null},
+                               data-selling-mode=${tableSalesEnabled == true ? t.sellingMode() : null},
+                               data-ticket-mode=${tableSalesEnabled == true ? t.ticketMode() : null},
+                               data-guest-capacity=${tableSalesEnabled == true ? t.guestCapacity() : null},
                                data-rot=${t.rotationDegrees()}, data-label=${t.label()}"
                       th:title="${t.label()} ?: (${t.objectType() == 'SCREEN'} ? 'Screen' : 'Table')"
                       th:text="${t.label()} ?: (${t.objectType() == 'SCREEN'} ? 'Screen' : 'Table')">Object</span>
@@ -462,10 +629,130 @@
   }
 }
 </script>
+<script id="stageData" type="application/json" th:utext="${stageJson}">[]</script>
 <script id="sectionsData" type="application/json" th:utext="${sectionsJson}">[]</script>
-<script th:src="@{/js/seat-layout.js(v=27)}"></script>
-<script th:src="@{/js/section-layout.js(v=29)}"></script>
-<script th:src="@{/js/hall-focus-mode.js(v=13)}"></script>
-<script type="module" th:src="@{/js/hall-3d.js(v=8)}"></script>
+<dialog id="tableGenerator" aria-labelledby="generatorTitle">
+    <form id="tableForm">
+        <h2 id="generatorTitle">Generate tables</h2>
+        <div class="tg-grid">
+            <label>Seated section<select name="zone" required translate="no"></select></label>
+            <label>Table shape<select name="shape"><option value="CIRCLE">Circle</option><option value="SQUARE">Square</option><option value="RECTANGLE">Rectangle</option></select></label>
+            <label>Table prefix<input name="prefix" value="T" maxlength="5" pattern="[\p{L}\p{N}]*"/></label>
+            <label>Rows<input name="rows" type="number" min="1" max="100" value="1" required/></label>
+            <label>Columns<input name="columns" type="number" min="1" max="100" value="1" required/></label>
+            <label>Chairs per table<input name="chairs" type="number" min="1" max="100" value="8" required/></label>
+            <label>Width / diameter<input name="width" type="number" min="20" max="600" value="112" required/></label>
+            <label>Depth<input name="depth" type="number" min="20" max="600" value="84" required/></label>
+            <label>Chair size<input name="size" type="number" min="4" max="120" value="24" required/></label>
+            <label>Column gap<input name="gapX" type="number" min="8" max="1000" value="24" required/></label>
+            <label>Row gap<input name="gapY" type="number" min="8" max="1000" value="24" required/></label>
+            <label>Rotation (°)<input name="angle" type="number" min="-180" max="180" value="0" required/></label>
+            <label>First table<input name="first" type="number" min="1" max="99999" value="1" required/></label>
+            <label>First chair<input name="start" type="number" min="1" max="99999" value="1" required/></label>
+            <label>Left (px)<input name="x" type="number" min="0" max="12000" value="24" required/></label>
+            <label>Top (px)<input name="y" type="number" min="0" max="12000" value="140" required/></label>
+        </div>
+        <div class="tg-preview">
+            <canvas width="640" height="480" aria-label="Table placement preview"></canvas>
+            <p class="muted">Click the preview to place the group. Drag or rotate a generated table to move its chairs. Alt-drag moves only the table.</p>
+            <strong id="tgSummary"></strong>
+            <div id="tgError" role="alert"></div>
+        </div>
+        <footer>
+            <button type="button" class="btn secondary" id="tgCancel">Cancel</button>
+            <button type="submit" class="btn">Generate</button>
+        </footer>
+    </form>
+</dialog>
+<link rel="stylesheet" th:href="@{/css/table-generator.css(v=3)}"/>
+<script th:src="@{/js/table-generator.js(v=1)}"></script>
+<dialog id="venueStudio" aria-labelledby="studioTitle" th:data-room="@{/venue/ballroom.png}">
+    <form id="venueForm">
+        <header><div><small>HALL EDITOR</small><h2 id="studioTitle">Venue Designer</h2></div>
+            <button type="button" class="btn secondary" id="venueClose">Close</button></header>
+        <div class="studioGrid">
+            <aside>
+                <label>Start from<select name="preset">
+                    <option value="current">Current layout</option>
+                    <optgroup label="Starter layouts">
+                        <option value="concert">Concert · runway</option>
+                        <option value="wedding">Wedding · round tables</option>
+                        <option value="dinner">Gala · square tables</option>
+                        <option value="conference">Conference · theatre rows</option>
+                    </optgroup>
+                    <optgroup label="My templates" id="venueLibrary"></optgroup>
+                </select></label>
+                <fieldset id="venueOptions">
+                    <label style="grid-column:1/-1">Stage shape<select name="stage">
+                        <option value="runway">T · Runway</option><option value="flat">Rectangle</option>
+                        <option value="bow">Curved front</option><option value="oval">Oval</option>
+                        <option value="custom">Draw my own</option>
+                    </select></label>
+                    <div id="stageSketch" hidden style="grid-column:1/-1">
+                        <small>Tap corners in order. The outline closes automatically.</small>
+                        <canvas width="540" height="180" aria-label="Draw stage outline"></canvas>
+                        <button type="button" id="stageBack" class="btn secondary small">Undo point</button>
+                        <button type="button" id="stageClear" class="btn secondary small">Clear</button>
+                    </div>
+                    <label style="grid-column:1/-1">Default seating pattern<select name="pattern">
+                        <optgroup label="Chairs only">
+                            <option value="straight">Straight rows</option><option value="arc">Curved rows</option>
+                            <option value="chevron">V-shaped rows</option><option value="wave">Wave</option>
+                            <option value="fan">Fan</option>
+                        </optgroup>
+                        <optgroup label="With tables"><option value="RECTANGLE">Rectangle tables</option>
+                            <option value="CIRCLE">Round tables</option><option value="SQUARE">Square tables</option></optgroup>
+                    </select></label>
+                    <label id="bendControl" style="grid-column:1/-1">Bend · reverse with negative values<input type="range" name="bend" min="-100" max="100" value="70"/></label>
+                    <label>Sections<input name="zoneCount" type="number" value="2" min="1" max="500" required/></label>
+                    <label>Sections across<input name="across" type="number" value="2" min="1" max="500" required/></label>
+                    <div id="zoneList" style="grid-column:1/-1"></div>
+                    <label>Default rows<input name="rows" type="number" value="4" min="1" max="12" required/></label>
+                    <label id="tableColumns">Columns / section<input name="cols" type="number" value="3" min="1" max="10" required/></label>
+                    <label id="rowSeats">Seats / row / section<input name="perRow" type="number" min="1" max="60" value="18" required/></label>
+                    <div id="maskTools" hidden style="grid-column:1/-1">
+                        <small>Click or drag over chairs to cut out a shape. Tap a hollow seat to restore it.</small>
+                        <button type="button" id="maskReset" class="btn secondary small">Restore seats</button>
+                    </div>
+                    <label id="venueChairCount">Chairs per table<input name="chairs" type="number" value="8" min="2" max="12" required/></label>
+                    <label>Extra margin (px)<input name="margin" type="number" min="0" max="3000" value="0" required/></label>
+                    <label>Aisle width (px)<input name="aisle" type="number" min="160" max="600" value="220" required/></label>
+
+                </fieldset>
+                <label>Room &amp; floor<select name="room"><option value="GOLD">Champagne</option><option value="NIGHT">Midnight</option><option value="ROSE">Rose</option><option value="AUDITORIUM">Auditorium</option></select></label>
+                <label>Chair trim<select name="trim"><option value="GOLD">Gold</option><option value="SILVER">Silver</option></select></label>
+                <button type="button" class="btn secondary" id="venueStore">Save as template</button>
+                <button type="button" class="btn secondary" id="venueRemove">Delete template</button>
+                <small>Templates stay in this browser. Use Export JSON to share a saved layout.</small>
+            </aside>
+            <div class="studioStage">
+                <div><div id="venueCounts"></div>
+                <div id="moveBar" style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+                    <label style="color:white">Canvas tool<select id="zoneTool"><option value="move">Move sections</option><option value="seats">Cut / restore seats</option></select></label>
+                    <button type="button" class="btn secondary small" id="resetPositions">Reset positions</button>
+                    <span>Drag a section or set offsets under Layout &amp; position.</span>
+                </div></div>
+                <canvas width="1400" height="880" aria-label="Venue perspective preview"></canvas>
+                <p id="venueNote" role="status"></p>
+            </div>
+        </div>
+        <footer><span>Adjust individual objects in Edit mode. Save layout to commit.</span>
+            <button class="btn" id="venueApply">Apply to editor</button></footer>
+    </form>
+</dialog>
+<link rel="stylesheet" th:href="@{/css/hall-layouts.css(v=1)}"/>
+<script th:src="@{/js/hall-layouts.js(v=2)}"></script>
+<link rel="stylesheet" th:href="@{/css/hall-gallery.css(v=1)}"/>
+<script th:src="@{/js/hall-gallery.js(v=1)}"></script>
+<link rel="stylesheet" th:href="@{/css/hall-video.css(v=1)}"/>
+<script th:src="@{/js/hall-video.js(v=1)}"></script>
+<link rel="stylesheet" th:href="@{/css/venue-designer.css(v=2)}"/>
+<script th:src="@{/js/venue-designer.js(v=5)}"></script>
+<script th:src="@{/js/studio-link.js(v=10)}"></script>
+<script th:src="@{/js/auditorium-builder.js(v=4)}"></script>
+<script th:src="@{/js/seat-layout.js(v=49)}"></script>
+<script th:src="@{/js/section-layout.js(v=37)}"></script>
+<script th:src="@{/js/hall-focus-mode.js(v=16)}"></script>
+<script type="module" th:src="@{/js/hall-3d.js(v=13)}"></script>
 </body>
 </html>

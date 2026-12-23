@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/common :: head('Event')}"></head>
 <body>
 <header th:replace="~{fragments/common :: topbar}"></header>
-<main class="container">
+<main class="container setup event-builder">
     <div class="page-head">
         <h1 th:text="${id != null} ? 'Edit event' : 'New event'">Event</h1>
         <a th:href="@{/events}" class="btn secondary">Back</a>
@@ -11,11 +11,13 @@
 
     <div th:if="${error}" class="alert error" th:text="${error}"></div>
 
+    <div class="builder-columns">
     <div class="card">
         <form th:object="${event}" method="post"
               th:action="${id != null} ? @{/events/{id}(id=${id})} : @{/events}">
+            <h2 class="group-title" id="basics"><b>01</b> Event details</h2>
             <div class="field">
-                <label for="name">Name</label>
+                <label for="name">Event name</label>
                 <input type="text" id="name" th:field="*{name}"/>
                 <div class="err" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">error</div>
             </div>
@@ -35,7 +37,7 @@
                 <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">
                     <div style="flex:1;min-width:240px">
                         <input type="file" id="posterFile" accept="image/jpeg,image/png,image/webp,image/gif"
-                               style="width:100%;padding:7px;border:1px dashed var(--line);border-radius:8px;background:#fff"/>
+                               style="border-style:dashed"/>
                         <div id="posterStatus" class="hint" style="margin-top:6px">
                             Pick an image — preview shows at once, upload runs automatically.
                         </div>
@@ -77,6 +79,7 @@
                 </label>
                 <div class="hint">Pins the event to the top of the list with a Featured badge.</div>
             </div>
+            <h2 class="group-title" id="schedule"><b>02</b> Schedule</h2>
             <div class="row">
                 <div class="field">
                     <label for="startAt">Starts (UTC)</label>
@@ -89,32 +92,110 @@
                     <div class="err" th:if="${#fields.hasErrors('endAt')}" th:errors="*{endAt}">error</div>
                 </div>
             </div>
-            <div class="row">
+            <h2 class="group-title" id="tickets"><b>03</b> Organizer, tickets and venue</h2>
+            <div class="row booking-fields">
                 <div class="field">
                     <label for="organizerId">Organizer</label>
                     <select id="organizerId" th:field="*{organizerId}">
                         <option value="">— select —</option>
-                        <option th:each="o : ${organizers}" th:value="${o.id()}" th:text="${o.name()}">Org</option>
+                        <option th:each="o : ${organizers}" th:value="${o.id()}" translate="no" th:text="${o.name()}">Org</option>
                     </select>
                     <div class="err" th:if="${#fields.hasErrors('organizerId')}" th:errors="*{organizerId}">error</div>
                 </div>
                 <div class="field">
+                    <label for="maxTicketsPerBooking">Maximum tickets per booking</label>
+                    <input type="number" min="1" step="1" id="maxTicketsPerBooking"
+                           th:field="*{maxTicketsPerBooking}" placeholder="Server default"
+                           th:required="*{maxTicketsPerBooking != null}"/>
+                    <div class="err" th:errors="*{maxTicketsPerBooking}"></div>
+                </div>
+                <div class="field">
+                    <label for="seatMap3d">Seat map display</label>
+                    <select id="seatMap3d" th:field="*{seatMap3d}">
+                        <option value="false">2D · Floor plan</option>
+                        <option value="true">3D · Interactive venue</option>
+                    </select>
+                    <small>Applies to numbered seats in the mobile app.</small>
+                </div>
+                <div class="field">
                     <label for="hallId">Hall</label>
-                    <select id="hallId" th:field="*{hallId}">
+                    <select id="hallId" th:if="${layoutLocked == true}" disabled>
+                        <option th:value="${savedHallId}" translate="no" th:text="${savedHallName}"></option>
+                    </select>
+                    <select id="hallId" th:unless="${layoutLocked == true}" th:field="*{hallId}">
                         <option value="">— select —</option>
-                        <option th:each="h : ${halls}" th:value="${h.id()}"
+                        <option th:each="h : ${halls}" th:value="${h.id()}" translate="no"
+                                th:data-hall-name="${h.name()}" th:data-hall-type="${h.seated()} ? '(seated)' : '(GA)'"
+                                th:data-layouts-url="${layoutsEnabled == true and h.seated() and h.defaultLayoutId() != null} ? @{/halls/{id}/layouts(id=${h.id()})}"
                                 th:text="${h.name()} + (${h.seated()} ? ' (seated)' : ' (GA)')">Hall</option>
                     </select>
+                    <input th:if="${layoutLocked == true}" type="hidden" name="hallId" th:value="${savedHallId}"/>
                     <div class="err" th:if="${#fields.hasErrors('hallId')}" th:errors="*{hallId}">error</div>
+                </div>
+            </div>
+            <div class="field seating-choice" th:if="${layoutsEnabled == true}" id="event-layout"
+                 th:data-saved-hall="${savedHallId}" th:data-saved-layout="${savedLayoutId}"
+                 th:data-saved-name="${savedLayoutName}" th:data-price-count="${priceCount}"
+                 th:data-override-count="${overrideCount}" th:data-imported="${importedTickets}"
+                 th:data-base="@{/halls/}">
+                <th:block th:if="${layoutLocked == true}">
+                    <input type="hidden" name="layoutId" th:value="${savedLayoutId}"/>
+                    <strong th:attr="translate=${savedLayoutName != null ? 'no' : 'yes'}" th:text="${savedLayoutName ?: 'Hall layout'}"></strong>
+                    <a th:if="${savedLayoutId != null}" target="_blank" rel="noopener"
+                       th:href="@{/halls/{id}(id=${savedLayoutId})}">Open layout ↗</a>
+                    <div class="hint" th:text="${layoutBlock}"></div>
+                </th:block>
+                <th:block th:unless="${layoutLocked == true}">
+                    <input th:if="${id != null}" type="hidden" name="layoutConfirmation" value=""/>
+                    <label for="layoutId">Hall layout</label>
+                    <select th:field="*{layoutId}" id="layoutId" aria-describedby="layout-hint" th:data-initial="*{layoutId}">
+                        <option value="">Choose a hall first</option>
+                        <option th:if="*{layoutId != null}" th:value="*{layoutId}" th:attr="translate=${savedLayoutName != null ? 'no' : 'yes'}" th:text="${savedLayoutName ?: 'Selected layout'}"></option>
+                    </select>
+                    <div class="hint" id="layout-hint" role="status"></div>
+                    <a data-layout-link hidden target="_blank" rel="noopener">Open layout ↗</a>
+                    <button type="button" data-layout-retry hidden>Retry</button>
+                    <div class="err" th:errors="*{layoutId}"></div>
+                </th:block>
+                <div th:if="${importedTickets == true}" class="hint">
+                    <span th:if="${layoutLocked != true}">Imported tickets are enabled. Assign tickets before selling numbered seats or tables.</span>
+                    <a th:href="@{/events/{id}/ticket-inventory(id=${id})}">View ticket inventory ↗</a>
                 </div>
             </div>
             <button type="submit" class="btn">Save event</button>
         </form>
     </div>
+    <aside class="event-preview">
+        <div class="preview-title"><svg class="glyph g-view" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> Event preview</div>
+        <div class="event-tile">
+            <div class="event-cover" id="preview-cover"><img id="live-poster" alt="" hidden/></div>
+            <div class="event-info">
+                <span class="eyebrow" id="preview-category"></span>
+                <h2 id="preview-title"></h2>
+                <p id="preview-tagline"></p>
+                <div class="location"><svg class="glyph g-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M3 10h18m-13 4h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></svg><span id="preview-date"></span></div>
+                <div class="location"><svg class="glyph g-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span id="preview-hall"></span></div>
+            </div>
+        </div>
+        <nav class="jump-list" aria-label="Form sections">
+            <a href="#basics">01　Event details</a>
+            <a href="#schedule">02　Schedule</a>
+            <a href="#tickets">03　Organizer, tickets and venue</a>
+        </nav>
+    </aside>
+    </div>
 </main>
 
+<script th:if="${layoutsEnabled == true}" th:src="@{/js/event-layout.js(v=4)}"></script>
 <script th:inline="javascript">
     (function () {
+        // Update hall labels before the preview reads the selected option.
+        document.addEventListener('adminlanguagechange', () => {
+            for (const option of document.querySelectorAll('#hallId option[data-hall-type]')) {
+                const {hallName, hallType} = option.dataset;
+                option.textContent = hallName + ' ' + window.AdminLanguage.t(hallType);
+            }
+        });
         const fileInput = document.getElementById('posterFile');
         const urlInput = document.getElementById('imageUrl');
         const preview = document.getElementById('posterPreview');

@@ -77,6 +77,7 @@
     }
 
     function populateInspector(sec) {
+        insName.translate = !sec.name;
         insName.textContent = sec.name || "Untitled";
 
         var isGa = sec.mode === "GENERAL_ADMISSION";
@@ -191,7 +192,11 @@
         });
 
         // Show the top mode bar.
-        modeSection.textContent = (sec.name || "Untitled") + (seatCount ? "" : " (no seats yet)");
+        var caption = document.createElement("span");
+        caption.translate = !sec.name;
+        caption.textContent = sec.name || "Untitled";
+        modeSection.replaceChildren(caption);
+        if (!seatCount) modeSection.append(" (no seats yet)");
         modeBar.classList.remove("hidden");
 
         // Keep the inspector visible; the button becomes "Exit seat focus".
@@ -314,14 +319,25 @@
         var btn   = panel.querySelector(".section-autofit-btn");
         var input = panel.querySelector(".section-autofit-count");
         var note  = panel.querySelector(".section-autofit-note");
+        var section = window.HallSectionEditor?.getSections().find(s => s.key === sec.key);
+        if (section?.tiering?.mode === "TIERED" && section.tiering.setting === "INDOOR") {
+            var seats = seatKeysForSection(sec).length;
+            var plan = AuditoriumBuilder.fitSection(section, 1);
+            input.value = seats || 1;
+            if (plan) input.max = plan.max;
+            note.textContent = plan
+                ? "Follows the stand rows and seat direction. Review before saving."
+                : "This stand needs the V2 Editor. Its seats have not been changed.";
+        }
         btn.addEventListener("click", function () {
             if (!window.HallSeatEditor || typeof window.HallSeatEditor.fitSeatsInSection !== "function") {
                 note.textContent = "Seat editor not ready yet.";
                 return;
             }
             var result = window.HallSeatEditor.fitSeatsInSection(input.valueAsNumber, sec.name);
-            note.textContent = result.error || ("Placed " + result.created + " seats at "
-                + result.seatSize + " × " + result.seatSize + " px.");
+            note.textContent = result.error || (result.tiered
+                ? "Seats fitted to the stand. Review before saving."
+                : "Placed " + result.created + " seats at " + result.seatSize + " × " + result.seatSize + " px.");
         });
         return panel;
     }
@@ -351,7 +367,7 @@
     var hallZoom = 100;
 
     function setZoom(percent, center) {
-        percent = Math.max(25, Math.min(1000, Math.round(percent)));
+        percent = Math.max(Number(zoomInput.min), Math.min(1000, Math.round(percent)));
         var viewport = shell.getBoundingClientRect();
         var viewX = viewport.left + shell.clientLeft + shell.clientWidth / 2;
         var viewY = viewport.top + shell.clientTop + shell.clientHeight / 2;
@@ -373,6 +389,17 @@
     document.getElementById("canvasZoomOut").addEventListener("click", function () { setZoom(zoomPercent - 25); });
     document.getElementById("canvasZoomIn").addEventListener("click", function () { setZoom(zoomPercent + 25); });
     zoomReset.addEventListener("click", function () { setZoom(100); });
+
+    function fitPlan() {
+        var width = canvas.offsetWidth, height = canvas.offsetHeight;
+        if (!width || !height || !shell.clientWidth) { return; }
+        var available = window.innerHeight * 0.72 - zoomInput.parentElement.offsetHeight - 58;
+        var scale = Math.min((shell.clientWidth - 42) / width, available / height, 1);
+        setZoom(Math.floor(scale * 100), { x: width / 2, y: height / 2 });
+        shell.scrollTop = 0;
+    }
+    document.getElementById("canvasFit").addEventListener("click", fitPlan);
+    requestAnimationFrame(fitPlan);
 
     function applyZoom(sec) {
         var bb = sec.bbox;

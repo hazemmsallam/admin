@@ -16,13 +16,13 @@
         </thead>
         <tbody>
         <tr th:each="o : ${organizers}">
-            <td th:text="${o.name()}">Name</td>
-            <td th:text="${o.email()}">email</td>
-            <td th:text="${o.phone()}">phone</td>
+            <td translate="no" th:text="${o.name()}">Name</td>
+            <td translate="no" dir="ltr" th:text="${o.email()}">email</td>
+            <td translate="no" dir="ltr" th:text="${o.phone()}">phone</td>
             <td class="actions">
                 <a th:href="@{/organizers/{id}/edit(id=${o.id()})}" class="btn secondary small">Edit</a>
                 <form class="inline" th:action="@{/organizers/{id}/delete(id=${o.id()})}" method="post"
-                      onsubmit="return confirm('Delete this organizer?');">
+                      onsubmit="return confirm(window.AdminLanguage?.t('Delete this organizer?') || 'Delete this organizer?');">
                     <button type="submit" class="btn danger small">Delete</button>
                 </form>
             </td>

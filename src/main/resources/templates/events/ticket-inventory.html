@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/common :: head('Ticket inventory')}"></head>
+<body>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container ticket-inventory">
+    <link rel="stylesheet" th:href="@{/css/ticket-inventory.css(v=1)}"/>
+    <div class="page-head">
+        <div>
+            <a class="eyebrow" th:href="@{/events/{id}(id=${event.id()})}" translate="no" th:text="${event.name()}">Event</a>
+            <h1>Ticket inventory</h1>
+        </div>
+        <a class="btn secondary" th:href="@{/events/{id}(id=${event.id()})}">Back to event</a>
+    </div>
+    <div th:replace="~{fragments/common :: flash}"></div>
+    <section id="inventory" th:if="${inventory != null}"
+             th:data-route="@{/events/{id}/ticket-inventory(id=${event.id()})}">
+        <div class="card stock-card">
+            <div>
+                <div class="eyebrow">Seats and tables</div>
+                <h2 id="stock-mode" th:text="${inventory.external() ? 'Imported tickets' : 'System-generated tickets'}">Ticket source</h2>
+            </div>
+            <dl>
+                <div><dt>Tickets needed</dt><dd id="stock-total" th:text="${inventory.total()}"></dd></div>
+                <div><dt>Assigned</dt><dd id="stock-assigned" th:text="${inventory.assigned()}"></dd></div>
+                <div><dt>Issued</dt><dd id="stock-issued" th:text="${inventory.issued()}"></dd></div>
+            </dl>
+        </div>
+        <details class="stock-missing">
+            <summary>Labels without imported tickets <b id="stock-count" th:text="${#lists.size(inventory.missingLabels())}"></b></summary>
+            <p id="stock-list" translate="no" th:text="${#strings.listJoin(inventory.missingLabels(),' · ')}"></p>
+        </details>
+        <p class="alert error" id="stock-block" th:hidden="${inventory.blockReason() == null}" th:text="${inventory.blockReason()}"></p>
+        <div class="stock-steps">
+            <section class="card">
+                <h2><span>1</span> Prepare the workbook</h2>
+                <p>Confirm <a th:href="@{/events/{id}/tables(id=${event.id()})}">table sales</a> before importing.
+                    The template lists one label per table for a shared ticket, or one per chair for individual tickets.
+                    Every required ticket must be assigned before a whole table can be sold.</p>
+                <p>Use the template for this event. Keep one worksheet, up to 10,000 rows and text formatting for all codes to preserve leading zeros.</p>
+                <p>Keep <code translate="no">SeatLabel</code> unchanged. Enter <code translate="no">TicketNumber</code> and, optionally, <code translate="no">Barcode</code>. Codes must be printable ASCII, up to 48 characters. Rows with blank ticket numbers are skipped.</p>
+                <a class="btn secondary" th:href="@{/events/{id}/ticket-inventory/template(id=${event.id()})}">Download Excel template</a>
+            </section>
+            <section class="card">
+                <h2><span>2</span> Check assignments</h2>
+                <p>Choose a completed workbook for this event. Previewing leaves your inventory unchanged.</p>
+                <label for="workbook" class="muted">Excel workbook (.xlsx) · 3 MB maximum</label>
+                <input type="file" id="workbook" accept=".xlsx"/>
+                <button id="inspect" type="button" class="btn" disabled>Preview workbook</button>
+            </section>
+        </div>
+        <p class="stock-note">The first import switches seats and tables to imported tickets and locks table settings. Activation requires no confirmed bookings or active holds. Missing tickets cannot be sold until assigned. Later imports can only fill gaps. General admission stays unchanged.</p>
+        <noscript>Enable JavaScript to preview and confirm a workbook.</noscript>
+        <div id="stock-message" role="status" aria-live="polite"></div>
+        <section id="stock-review" class="card" hidden>
+            <h2><span>3</span> Review and confirm</h2>
+            <p id="stock-summary"></p>
+            <details class="stock-missing">
+                <summary>Labels still missing after this import <b id="missing-count"></b></summary>
+                <p id="missing-list" translate="no"></p>
+            </details>
+            <div class="collection-bar">
+                <input type="search" id="row-search" class="filter-input" aria-label="Search preview rows" placeholder="Search seats, sections or tickets"/>
+                <label><input type="checkbox" id="errors-only"/> Errors only</label>
+            </div>
+            <div class="catalog">
+                <table>
+                    <thead><tr><th>Row</th><th>Seat or table label</th><th>Section</th><th>Ticket number</th><th>Result</th></tr></thead>
+                    <tbody id="stock-rows"></tbody>
+                </table>
+            </div>
+            <div class="stock-pager">
+                <span id="stock-position" role="status"></span>
+                <button class="btn secondary small" id="stock-first" type="button">Previous</button>
+                <button class="btn secondary small" id="stock-next" type="button">Next</button>
+            </div>
+            <p id="stock-warning" class="alert error" hidden></p>
+            <div id="stock-approval" hidden>
+                <label><input id="stock-verified" type="checkbox"/> <span id="stock-terms"></span></label>
+                <button class="btn" type="button" id="stock-confirm" disabled>Confirm import</button>
+            </div>
+        </section>
+    </section>
+    <script defer th:src="@{/js/ticket-inventory.js(v=4)}"></script>
+</main>
+</body>
+</html>

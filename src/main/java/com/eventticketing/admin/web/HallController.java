@@ -3,6 +3,8 @@ package com.eventticketing.admin.web;
 import com.eventticketing.admin.client.TicketingApiException;
 import com.eventticketing.admin.client.TicketingClient;
 import com.eventticketing.admin.client.dto.CreateHallRequest;
+import com.eventticketing.admin.client.dto.HallImages;
+import com.eventticketing.admin.client.dto.HallLayout;
 import com.eventticketing.admin.client.dto.HallResponse;
 import com.eventticketing.admin.client.dto.SeatBuildItem;
 import com.eventticketing.admin.client.dto.SeatLayoutItem;
@@ -13,8 +15,12 @@ import com.eventticketing.admin.client.dto.UpdateSeatLayoutRequest;
 import com.eventticketing.admin.web.form.HallEditForm;
 import com.eventticketing.admin.web.form.HallForm;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -25,7 +31,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.ArrayList;
@@ -48,6 +56,7 @@ public class HallController {
     @GetMapping
     public String list(Model model) {
         model.addAttribute("halls", client.listHalls());
+        model.addAttribute("layoutsEnabled", true);
         return "halls/list";
     }
 
@@ -85,8 +94,76 @@ public class HallController {
     public String view(@PathVariable Long id, Model model) {
         HallResponse hall = client.getHall(id);
         model.addAttribute("hall", hall);
+        model.addAttribute("ownerId", hall.hallId() != null ? hall.hallId() : id);
+        if (hall.seated() && hall.hallId() != null) {
+            try {
+                model.addAttribute("layouts", client.hallLayouts(id));
+            } catch (TicketingApiException | RestClientException ex) {
+                model.addAttribute("layoutListError", "Could not load the other layouts. Refresh to try again.");
+            }
+        }
+        // File-backed templates can be newer than the running admin's DTOs.
+        model.addAttribute("tableSalesEnabled", true);
+        if (hall.stands() != null) model.addAttribute("standsJson", writeJsonOrEmpty(hall.stands()));
+        model.addAttribute("hallImages", hall.imageUrls());
+        model.addAttribute("stageJson", writeJsonOrEmpty(hall.stagePoints()));
         model.addAttribute("sectionsJson", writeJsonOrEmpty(hall.sections()));
         return "halls/view";
+    }
+
+    @GetMapping("/{id}/layouts")
+    @ResponseBody
+    public ResponseEntity<List<HallLayout>> layouts(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(client.hallLayouts(id));
+        } catch (TicketingApiException | RestClientException ex) {
+            return ResponseEntity.status(502).build();
+        }
+    }
+
+    @PostMapping("/{id}/layouts/clone")
+    public String cloneLayout(@PathVariable Long id, @RequestParam String name,
+                              @RequestParam(defaultValue = "false") boolean defaultLayout, RedirectAttributes ra) {
+        return createLayout(id, name, defaultLayout, true, ra);
+    }
+
+    @PostMapping("/{id}/layouts")
+    public String blankLayout(@PathVariable Long id, @RequestParam String name,
+                              @RequestParam(defaultValue = "false") boolean defaultLayout, RedirectAttributes ra) {
+        return createLayout(id, name, defaultLayout, false, ra);
+    }
+
+    private String createLayout(Long id, String name, boolean defaultLayout, boolean clone, RedirectAttributes ra) {
+        String label = name.strip();
+        if (label.isEmpty() || label.length() > 100) {
+            ra.addFlashAttribute("error", "Enter a layout name between 1 and 100 characters.");
+            return "redirect:/halls/" + id;
+        }
+        try {
+            HallLayout copy = client.createLayout(id, label, defaultLayout, clone);
+            if (copy == null || copy.id() == null) throw new RestClientException("Missing layout");
+            ra.addFlashAttribute("success", (clone ? "Layout cloned. " : "Layout created. ")
+                    + "You can now edit " + copy.name() + ".");
+            return "redirect:/halls/" + copy.id() + "?edit=true";
+        } catch (TicketingApiException ex) {
+            ra.addFlashAttribute("error", ex.getMessage());
+        } catch (RestClientException ex) {
+            ra.addFlashAttribute("error", "Could not confirm creation. Check the layout list before trying again.");
+        }
+        return "redirect:/halls/" + id;
+    }
+
+    @PostMapping("/{id}/layouts/default")
+    public String setDefaultLayout(@PathVariable Long id, RedirectAttributes ra) {
+        try {
+            client.setDefaultLayout(id);
+            ra.addFlashAttribute("success", "This layout is now the default for new events. Existing events keep their layouts.");
+        } catch (TicketingApiException ex) {
+            ra.addFlashAttribute("error", ex.getMessage());
+        } catch (RestClientException ex) {
+            ra.addFlashAttribute("error", "Could not confirm the default layout. Check the list and try again.");
+        }
+        return "redirect:/halls/" + id;
     }
 
     private String writeJsonOrEmpty(Object value) {
@@ -131,6 +208,50 @@ public class HallController {
     public ResponseEntity<HallResponse> updateLayout(@PathVariable Long id,
                                                      @RequestBody UpdateSeatLayoutRequest request) {
         return ResponseEntity.ok(client.updateHallLayout(id, request));
+    }
+
+    @PostMapping("/{id}/images")
+    @ResponseBody
+    public ResponseEntity<?> updateImages(@PathVariable Long id, @RequestBody HallImages request) {
+        if (!request.valid()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Choose up to 10 distinct uploaded photos."));
+        }
+        try {
+            return ResponseEntity.ok(client.updateHallImages(id, request));
+        } catch (TicketingApiException ex) {
+            return ResponseEntity.status(ex.getStatus()).body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    // Browser previews use the authenticated admin origin, even when the API
+    // hostname is reachable only from the admin server.
+    @GetMapping("/images/{filename}")
+    @ResponseBody
+    public ResponseEntity<byte[]> previewImage(@PathVariable String filename) {
+        if (!HallImages.accepts("/uploads/" + filename)) return ResponseEntity.notFound().build();
+        try {
+            return ResponseEntity.ok()
+                    .contentType(MediaTypeFactory.getMediaType(filename).orElse(MediaType.APPLICATION_OCTET_STREAM))
+                    .body(client.getHallImage(filename));
+        } catch (TicketingApiException ex) {
+            return ResponseEntity.status(ex.getStatus()).build();
+        }
+    }
+
+    @PostMapping("/assignment-preview")
+    @ResponseBody
+    public ResponseEntity<?> previewAssignment(@RequestBody JsonNode draft) {
+        try {
+            JsonNode result = client.previewAssignment(draft);
+            if (result == null || !result.isObject()) throw new RestClientException("Missing assignment preview");
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+        } catch (TicketingApiException ex) {
+            String message = ex.getStatus() >= 500 || ex.getMessage() == null
+                    ? "Assignment preview is unavailable." : ex.getMessage();
+            return ResponseEntity.status(ex.getStatus()).body(Map.of("error", message));
+        } catch (RestClientException ex) {
+            return ResponseEntity.status(502).body(Map.of("error", "Assignment preview is unavailable."));
+        }
     }
 
     @PostMapping("/{id}/seats")

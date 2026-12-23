@@ -15,6 +15,9 @@ public record CreateEventRequest(
         Instant endAt,
         Long organizerId,
         Long hallId,
-        Integer maxCapacity
+        Integer maxCapacity,
+        Integer maxTicketsPerBooking,
+        Boolean seatMap3d,
+        Long layoutId
 ) {
 }

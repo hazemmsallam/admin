@@ -17,8 +17,19 @@ public record EventResponse(
         Instant endAt,
         String status,
         Integer maxCapacity,
+        Integer maxTicketsPerBooking,
+        boolean seatMap3d,
         OrganizerResponse organizer,
         HallSummaryResponse hall,
-        List<PricingResponse> pricing
+        List<PricingResponse> pricing,
+        Long layoutId,
+        String layoutName,
+        LayoutEdit layoutEdit
 ) {
+    public record LayoutEdit(String blockReason, boolean importedTickets, int tableOverrides) {}
+
+    /** Older API responses used the hall itself as the only map. */
+    public Long effectiveLayoutId() {
+        return layoutId != null ? layoutId : hall.id();
+    }
 }

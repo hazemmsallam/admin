@@ -142,7 +142,8 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
     renderer.setAnimationLoop(renderFrame);
 
     var unsubscribe = editor.subscribe(function (nextState) {
-        var dimensionsChanged = nextState.width !== state.width ||
+        var dimensionsChanged = nextState.stagePoints !== state.stagePoints ||
+            nextState.width !== state.width ||
             nextState.height !== state.height;
         var needsRebuild = nextState.seats.length !== instanceKeys.length ||
             nextState.seats.some(function (seat, index) { return instanceKeys[index] !== seat.key; });
@@ -260,6 +261,21 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
             hall.add(rail);
         });
 
+        if (state.stagePoints.length) {
+            // Extrude vertically after mapping the plan's downward Y to world Z.
+            var shape = new THREE.Shape(state.stagePoints.map(function (p) {
+                return new THREE.Vector2(p.x / PIXELS_PER_METER - worldWidth / 2,
+                    worldDepth / 2 - p.y / PIXELS_PER_METER);
+            }));
+            var platform = new THREE.Mesh(
+                new THREE.ExtrudeGeometry(shape, { depth: 0.38, bevelEnabled: false }),
+                new THREE.MeshStandardMaterial({ color: 0x202630, roughness: 0.52 })
+            );
+            platform.rotation.x = -Math.PI / 2;
+            platform.castShadow = platform.receiveShadow = true;
+            hall.add(platform);
+            return;
+        }
         var stageWidth = Math.min(state.width * 0.6, 520) / PIXELS_PER_METER;
         var stageDepth = 1.02;
         var stageZ = 60 / PIXELS_PER_METER - worldDepth / 2;
@@ -813,6 +829,32 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
     }
 
     function buildTableGroup(t) {
+        if (t.objectType === "GATE_LINE" || t.objectType === "GATE_RECESS") {
+            const group = new THREE.Group();
+            const mat = new THREE.MeshBasicMaterial({ color: 0xcccccc });
+            function strip(x, z, w, d) {
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(w / PIXELS_PER_METER, .02, d / PIXELS_PER_METER), mat);
+                mesh.position.set(x / PIXELS_PER_METER, .015, z / PIXELS_PER_METER);
+                group.add(mesh);
+            }
+            const recess = t.objectType === "GATE_RECESS";
+            strip(0, recess ? t.d / 2 : 0, t.w + 6, 6);
+            if (recess) { for (const side of [-1, 1]) { strip(side * t.w / 2, 0, 6, t.d + 6); } }
+            return group;
+        }
+        if (t.objectType === "GATE" || t.objectType === "ENTRANCE") {
+            const portal = new THREE.Group();
+            const w = t.w / PIXELS_PER_METER, h = t.height / PIXELS_PER_METER, d = t.d / PIXELS_PER_METER;
+            const material = new THREE.MeshStandardMaterial({ color: t.objectType === "GATE" ? 0x4286cb : 0x0d9488 });
+            function beam(width, height, x, y) {
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, d), material);
+                mesh.position.set(x, y, 0);
+                portal.add(mesh);
+            }
+            beam(w, h * .18, 0, h * .91);
+            for (const side of [-1, 1]) { beam(w * .1, h * .82, side * w * .45, h * .41); }
+            return portal;
+        }
         if (t.objectType === "SCREEN") { return buildScreenGroup(t); }
         var group = new THREE.Group();
         var hWorld = Math.max(0.12, t.height / PIXELS_PER_METER);
@@ -886,10 +928,11 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
             }
         });
 
-        if (!match && seat.section) {
-            match = (sections || []).find(function (section) {
-                return section.name === seat.section;
-            }) || null;
+        if (seat.sectionKey) {
+            match = (sections || []).find(s => s.key === seat.sectionKey) || match;
+        } else if (!match && seat.section) {
+            const named = (sections || []).filter(s => s.name === seat.section);
+            if (named.length === 1) match = named[0];
         }
         return new THREE.Color(match ? parseSectionColor(match.color) : DEFAULT_SEAT_COLOR);
     }
@@ -1118,15 +1161,19 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
             return state.selectedKeys.indexOf(seat.key) !== -1;
         });
         if (selectedSeats.length === 1) {
+            selectionStatus.translate = false;
             selectionStatus.textContent = selectedSeats[0].label + " - " + selectedSeats[0].type;
         } else if (selectedSeats.length > 1) {
+            selectionStatus.translate = true;
             selectionStatus.textContent = selectedSeats.length + " seats selected";
         } else {
             var selectedObject = (state.tables || []).find(function (item) { return item.selected; });
             if (selectedObject) {
-                var noun = selectedObject.objectType === "SCREEN" ? "Screen" : "Table";
+                var noun = ({GATE_LINE:"Gate line", GATE_RECESS:"Gate recess", SCREEN:"Screen", GATE:"Gate", ENTRANCE:"Entrance"})[selectedObject.objectType] || "Table";
+                selectionStatus.translate = !selectedObject.label;
                 selectionStatus.textContent = selectedObject.label || noun;
             } else {
+                selectionStatus.translate = true;
                 selectionStatus.textContent = state.editing ? "Edit enabled" : "View only";
             }
         }

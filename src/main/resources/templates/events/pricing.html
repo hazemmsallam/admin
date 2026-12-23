@@ -5,7 +5,7 @@
 <header th:replace="~{fragments/common :: topbar}"></header>
 <main class="container">
     <div class="page-head">
-        <h1>Pricing — <span th:text="${event.name()}">Event</span></h1>
+        <h1>Pricing — <span translate="no" th:text="${event.name()}">Event</span></h1>
         <a th:href="@{/events/{id}(id=${event.id()})}" class="btn secondary">Back</a>
     </div>
 
@@ -14,9 +14,13 @@
     <div class="card">
         <form th:object="${pricing}" method="post" th:action="@{/events/{id}/pricing(id=${event.id()})}">
             <div th:if="${hall.sections() != null and !hall.sections().isEmpty()}">
-                <p class="muted">Set the price for each section of
-                    <strong th:text="${hall.name()}">hall</strong>. Section names and prices are
-                    fully configurable — no fixed categories.</p>
+                <p class="muted">Set prices for <strong translate="no" th:text="${hall.name()}">hall</strong>
+                    <a th:if="${layoutsEnabled == true and event.layoutName() != null}"
+                       th:href="@{/halls/{id}(id=${event.effectiveLayoutId()})}" target="_blank" rel="noopener"
+                       translate="no" th:text="| · ${event.layoutName()} ↗|"></a>.
+                    The section price applies to one seat, one admission or one whole table.
+                    After saving, use <a th:href="@{/events/{id}/tables(id=${event.id()})}">Table sales</a>
+                    to change the sale mode or price of an individual table.</p>
                 <table class="table">
                     <thead>
                     <tr><th>Section</th><th>Type</th><th style="width:180px">Price</th><th>Currency</th></tr>
@@ -24,7 +28,7 @@
                     <tbody>
                     <tr th:each="row, i : *{sections}">
                         <td>
-                            <span th:text="${row.name}">Section</span>
+                            <span data-section-caption translate="no" th:attr="data-section-id=${row.sectionId}" th:text="${row.name}">Section</span>
                             <input type="hidden" th:field="*{sections[__${i.index}__].sectionId}"/>
                             <input type="hidden" th:field="*{sections[__${i.index}__].name}"/>
                         </td>

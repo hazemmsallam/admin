@@ -1,0 +1,35 @@
+/* Shared by the floor plan and the 3D edit inspector. */
+#inspector .seat-modes { margin-bottom: 16px; }
+#inspector .seat-modes button.active { background: var(--accent); color: white; }
+#inspector .seat-heading { overflow-wrap: anywhere; }
+#inspector #pickChairRow { margin-bottom: 14px; }
+#inspector #applyRow { margin-top: 12px; }
+#inspector .seat-action { width: 100%; margin-top: 10px; }
+#inspector .seat-delete, #inspector .seat-numbers {
+    border-top: 1px solid var(--line);
+    margin-top: 16px;
+    padding-top: 2px;
+}
+#inspector .seat-delete .danger { background: #fff2f4; color: #b3284d; }
+#inspector .seat-delete .danger:hover { background: #ffe5e9; }
+#inspector .seat-numbers h4 { color: var(--accent); margin: 12px 0 4px; }
+#inspector .seat-numbers [hidden] { display: none !important; }
+#inspector .seat-numbers :disabled:not(button) { color: #8992aa; background: #f5f6fa; }
+#inspector .seat-numbers p { margin: 5px 0 10px; }
+#inspector #seatPreview {
+    display: block;
+    background: #f0ecff;
+    color: #5138bc;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: pre-line;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+    padding: 10px;
+    border-radius: 8px;
+}
+#inspector #seatPreview.seat-error { background: #fff1e7; color: #933a10; }
+#view #side3 .seat-numbers p { color: #657087; }
+#inspector .seat-numbers label { margin-top: 10px; }
+#inspector .seat-numbers .row select { padding-inline: 6px; }

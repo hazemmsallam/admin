@@ -17,6 +17,7 @@ public record SectionItem(
         List<PointItem> points,
         String color,
         String clientKey,
-        BigDecimal serviceFeePerTicket
+        BigDecimal serviceFeePerTicket,
+        SectionTiering tiering
 ) {
 }

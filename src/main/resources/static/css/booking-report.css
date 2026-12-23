@@ -1,0 +1,116 @@
+.booking-report { --sale-muted:#b7b6cf; --sale-status:#c6c7df }
+.booking-report [data-state="PENDING_PAYMENT"],
+.booking-report [data-state="REFUND_PENDING"] { --sale-status:#ffbf77 }
+.booking-report [data-state="CONFIRMED"],
+.booking-report [data-state="SUCCEEDED"] { --sale-status:#75e5c0 }
+.booking-report [data-state="EXPIRED"] { --sale-status:#bda1ff }
+.booking-report [data-state="CANCELLED"],
+.booking-report [data-state="FAILED"],
+.booking-report [data-state="NEEDS_REVIEW"] { --sale-status:#ff90a2 }
+.booking-report [data-state="INITIATED"],
+.booking-report [data-state="REFUNDED"] { --sale-status:#8fcaff }
+
+.booking-report .op-filters {
+    grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) repeat(2,minmax(0,1.2fr)) auto;
+    margin:0 0 23px;
+}
+.booking-report .op-filters > div { gap:12px }
+.report-heading,.sales-pages,.sale-groups a>div {
+    display:flex; align-items:center; flex-wrap:wrap;
+}
+.report-heading { justify-content:space-between; gap:8px; margin:0 0 10px; font-size:15px; font-weight:650 }
+.report-heading time,.sales-pages { font-size:13px; font-weight:400; color:var(--sale-muted) }
+.sales-summary,.sale-groups { display:grid; gap:12px; grid-template-columns:repeat(4,minmax(0,1fr)) }
+.sales-summary {
+    background:radial-gradient(ellipse 42% 125% at 8% 100%,#8e397c45,transparent),
+               linear-gradient(110deg,#342953,#1b1c31 54%,#1a2435);
+    border-radius:20px;
+    border:1px solid #40364e;
+    gap:0;
+    grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)) minmax(0,1.4fr);
+}
+.sales-summary > div {
+    position:relative;
+    padding:clamp(17px,2.1vw,32px);
+    display:flex; flex-direction:column; gap:7px;
+}
+.sales-summary > div+div::before {
+    content:""; position:absolute; inset:21% auto 21% 0; width:1px; background-color:#ffffff20;
+}
+.sales-summary svg { position:absolute; top:19%; right:6%; width:38%; height:62% }
+.sales-summary > div > span { font-size:13px; color:#d3d3eb; font-weight:550 }
+.sales-summary strong { font-size:clamp(24px,2.2vw,34px); letter-spacing:-.95px; line-height:1.2; overflow-wrap:anywhere }
+.sales-summary small { font-size:13px; letter-spacing:0; color:#c4cce0 }
+.sales-summary > div:last-child strong { color:#82ebcc }
+.sale-groups { margin:12px 0 24px }
+.sale-groups a {
+    background:var(--op-panel); border:1px solid var(--op-border);
+    border-radius:15px; padding:16px clamp(12px,1.3vw,20px);
+}
+.sale-groups a:hover,.sale-groups a[aria-current] {
+    border-color:var(--sale-status);
+    background:color-mix(in srgb,var(--sale-status) 8%,var(--op-panel));
+}
+.sale-groups a>span,.sale-pill {
+    display:inline-flex; align-items:center; gap:7px;
+    color:var(--sale-status); font-size:13px; font-weight:600;
+}
+.sale-groups a>span::before,.sale-pill::before {
+    content:""; background:currentColor; width:7px; height:7px;
+    border-radius:50%; box-shadow:0 0 10px color-mix(in srgb,currentColor 36%,transparent);
+}
+.sale-groups a>div { gap:5px; font-size:13px; color:var(--sale-muted); margin-top:6px }
+.sale-groups b { color:var(--ink); font-size:16px }
+.sale-groups i { margin-inline:2px }
+.sales-list { overflow:hidden; border-radius:20px; border:1px solid var(--op-border); background:var(--op-panel) }
+.sales-scroll { overflow:auto }
+.sales-scroll table { background:transparent }
+.sales-scroll th,.sales-scroll td { padding:15px clamp(9px,1vw,15px); vertical-align:top; font-size:14px }
+.sales-scroll th { font-size:11px; color:#bebed5; font-weight:650; letter-spacing:.55px; white-space:nowrap }
+.sales-scroll tr:not(:only-child) td { border-bottom:0 }
+.sales-scroll tbody+tbody { border-top:1px solid var(--op-border) }
+.sales-scroll tbody:hover { background:#ffffff03 }
+.sales-scroll time,.sales-scroll small { display:block; font-size:12px; color:var(--sale-muted); margin-top:6px }
+.sales-scroll td:nth-child(2) { max-width:245px; min-width:125px; font-weight:600; overflow-wrap:anywhere }
+.sales-scroll td:nth-child(2) a { color:var(--ink) }
+.sales-scroll td:last-child:not(.sale-issue) { white-space:nowrap; font-size:13px }
+.sale-pill { font-size:12px; padding:4px 10px; border-radius:30px; white-space:nowrap;
+    background:color-mix(in srgb,var(--sale-status) 10%,transparent); }
+.sale-pill::before { width:6px; height:6px }
+.sales-scroll td.sale-issue { color:#ffc4ae; font-size:13px; padding-top:0; overflow-wrap:anywhere }
+.sale-issue strong { color:#ffad8e; margin-right:8px }
+.sales-pages { border-top:1px solid var(--op-border); justify-content:flex-end; padding:16px 22px; gap:15px }
+.sales-pages span { margin-right:auto }
+.sales-pages b { font-weight:500 }
+@media(max-width:1200px) {
+    .booking-report .op-filters { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .booking-report .op-filters>div { grid-column:1/-1 }
+    .sales-summary svg { width:30% }
+}
+@media(max-width:870px) {
+    .sale-groups,.sales-summary { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .sales-summary > div:nth-child(3)::before { display:none }
+    .sales-summary > div { padding:16px }
+    .sale-groups { gap:8px }
+    .sales-scroll table,.sales-scroll tbody { display:block }
+    .sales-scroll thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+    .sales-scroll tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px 10px; gap:10px 2px }
+    .sales-scroll td { border:none; padding:0 6px }
+    .sales-scroll td[data-label]::before {
+        content:attr(data-label); display:block; margin-bottom:2px; font-size:12px; font-weight:400; color:var(--sale-muted);
+    }
+    .sales-scroll td.sale-issue { grid-column:1/-1 }
+    .sales-scroll td:nth-child(2) { min-width:0; max-width:none }
+    .sales-pages { justify-content:center }
+}
+@media(max-width:540px) {
+    .booking-report .op-filters { grid-template-columns:1fr }
+    .sales-summary svg { display:none }
+    .sale-groups a { padding:13px 10px }
+    .sale-groups a>div { font-size:12px; gap:4px }
+    .sale-groups b { font-size:13px }
+    .sale-groups a>span { font-size:12px }
+    .sales-summary > div>span { font-size:12px }
+    .sales-summary strong { font-size:21px }
+    .sales-pages span { flex-basis:100%; text-align:center }
+}

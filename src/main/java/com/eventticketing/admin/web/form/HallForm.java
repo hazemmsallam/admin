@@ -3,7 +3,7 @@ package com.eventticketing.admin.web.form;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
-/** Hall creation form. A seated hall starts with one section; non-seated halls use capacity. */
+/** Hall creation form. A seated hall can start empty or with a generated grid; non-seated halls use capacity. */
 @Data
 public class HallForm {
 

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/common :: head('Booking activity')}"></head>
+<body>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container booking-monitor" th:with="timeline=${reportEnabled == true ? '/bookings/activity' : '/bookings'},filtered=${eventId != null or bookingId != null or !#strings.isEmpty(outcome)}">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Operations</div>
+            <h1>Booking activity</h1>
+        </div>
+        <div class="head-actions">
+            <a class="btn" th:href="@{/bookings/live(eventId=${eventId})}">Live occupancy</a>
+            <a class="btn secondary" th:if="${reportEnabled}" th:href="@{/bookings(eventId=${eventId},bookingId=${bookingId})}">Booking report</a>
+            <a class="btn secondary activity-refresh" th:href="@{${timeline}(eventId=${eventId},bookingId=${bookingId},outcome=${outcome})}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+                Refresh
+            </a>
+        </div>
+    </div>
+    <div th:replace="~{fragments/common :: flash}"></div>
+
+    <section class="op-summary" aria-label="Operations in this view" th:if="${error == null}"
+             th:with="total=${#lists.size(entries)}, succeeded=${#lists.size(entries.?[outcome() == 'SUCCESS'])}, failed=${#lists.size(entries.?[outcome() == 'FAILED'])}, active=${#lists.size(entries.?[outcome() == 'IN_PROGRESS'])}">
+        <div class="op-overview">
+            <div>
+                <span th:text="${filtered ? 'Filtered operations' : 'Recent operations'}"></span>
+                <strong th:text="${total}"></strong>
+            </div>
+            <svg class="op-tickets" viewBox="0 0 122 96" aria-hidden="true">
+                <defs>
+                    <linearGradient id="ticket-paper" x2=".85" y2="1">
+                        <stop stop-color="#ffc890"/><stop offset=".48" stop-color="#ff808b"/><stop offset="1" stop-color="#c852db"/>
+                    </linearGradient>
+                    <linearGradient id="ticket-edge" x2=".4" y2="1">
+                        <stop stop-color="#efadff"/><stop offset="1" stop-color="#7040ec"/>
+                    </linearGradient>
+                </defs>
+                <g transform="translate(8 2)">
+                    <path transform="rotate(-32 52 45)" fill="url(#ticket-edge)" stroke="#ddbbff" d="M14 20h75q5 0 5 5v12a8 8 0 0 0 0 16v12q0 5-5 5H14q-5 0-5-5V53a8 8 0 0 0 0-16V25q0-5 5-5Z"/>
+                    <g transform="rotate(-9 52 52) translate(3 8)">
+                        <path fill="url(#ticket-paper)" stroke="#ffbabd" d="M14 20h75q5 0 5 5v12a8 8 0 0 0 0 16v12q0 5-5 5H14q-5 0-5-5V53a8 8 0 0 0 0-16V25q0-5 5-5Z"/>
+                        <path d="M66 21v48" stroke="#70275d" stroke-width="1.5" stroke-dasharray="4 4"/>
+                        <path d="M30 46v3m7-10v13m7-20v24m7-17v12m7-6v2" stroke="#471d52" stroke-linecap="round" stroke-width="3.5"/>
+                        <path d="M75 33v24m4-24v24m3-24v24" stroke="#471d52" stroke-width="1.8"/>
+                    </g>
+                </g>
+            </svg>
+        </div>
+        <div class="op-count" data-result="SUCCESS"><span>Successful</span><strong th:text="${succeeded}"></strong></div>
+        <div class="op-count" data-result="IN_PROGRESS"><span>In progress</span><strong th:text="${active}"></strong></div>
+        <div class="op-count" data-result="FAILED"><span>Failed</span><strong th:text="${failed}"></strong></div>
+        <div class="op-ratio" th:if="${total > 0}" aria-hidden="true">
+            <i data-result="SUCCESS" th:style="|flex-grow:${succeeded}|"></i>
+            <i data-result="IN_PROGRESS" th:style="|flex-grow:${active}|"></i>
+            <i data-result="FAILED" th:style="|flex-grow:${failed}|"></i>
+        </div>
+    </section>
+
+    <form class="op-filters" th:action="@{${timeline}}" method="get">
+        <label>Event
+            <select name="eventId">
+                <option value="">All events</option>
+                <option translate="no" th:each="n : ${names}" th:value="${n.key}" th:selected="${n.key == eventId}" th:text="${n.value}"></option>
+            </select>
+        </label>
+        <label>Booking number
+            <input name="bookingId" type="number" min="1" placeholder="Any booking" th:value="${bookingId}"/>
+        </label>
+        <label>Operation result
+            <select name="outcome">
+                <option value="">All results</option>
+                <option value="FAILED" th:selected="${outcome == 'FAILED'}">Failed</option>
+                <option value="IN_PROGRESS" th:selected="${outcome == 'IN_PROGRESS'}">In progress</option>
+                <option value="SUCCESS" th:selected="${outcome == 'SUCCESS'}">Successful</option>
+            </select>
+        </label>
+        <div>
+            <button class="btn" type="submit">Apply filters</button>
+            <a th:if="${filtered}" th:href="@{${timeline}}">Reset</a>
+        </div>
+    </form>
+
+    <section class="op-log" th:if="${error == null}">
+        <div class="op-title">
+            <h2 th:attr="translate=${bookingId == null and eventId != null and names.get(eventId) != null ? 'no' : 'yes'}"
+                th:text="${bookingId != null ? 'Booking #' + bookingId : (names.get(eventId) ?: 'Activity timeline')}"></h2>
+            <span>Newest first · UTC</span>
+        </div>
+        <ol th:unless="${#lists.isEmpty(entries)}">
+            <li th:each="e : ${entries}" th:attr="data-result=${e.outcome()}"
+                th:with="eid=${e.eventId() != null ? e.eventId() : bookingEvents.get(e.bookingId())}, at=${e.at().toString()}">
+                <time th:datetime="${at}">
+                    <strong th:text="${#strings.substring(at,11,19)}"></strong>
+                    <small th:text="${#strings.substring(at,0,10)}"></small>
+                </time>
+                <div class="op-icon" aria-hidden="true" th:switch="${e.operation()}">
+                    <svg th:case="'CREATE'" viewBox="0 0 24 24"><path d="M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4Zm13 3v1m0 3v1m0 3v1M6 12h5m-2.5-2.5v5"/></svg>
+                    <svg th:case="'PAY'" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>
+                    <svg th:case="'CANCEL'" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>
+                    <svg th:case="*" viewBox="0 0 24 24"><path d="M4 15 16 3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1Zm10-10 5 5"/></svg>
+                </div>
+                <div class="op-action">
+                    <strong th:switch="${e.operation()}">
+                        <span th:case="'CREATE'">Create booking</span>
+                        <span th:case="'CHANGE_ITEMS'">Change items</span>
+                        <span th:case="'CHANGE_SEATS'">Change seats</span>
+                        <span th:case="'PAY'">Payment</span>
+                        <span th:case="'CANCEL'">Cancel booking</span>
+                        <span th:case="*" th:text="${e.operation()}"></span>
+                    </strong>
+                    <a th:if="${e.bookingId() != null}" th:href="@{${timeline}(bookingId=${e.bookingId()})}"
+                       th:text="${'#' + e.bookingId()}" title="View all operations for this booking"></a>
+                    <a th:if="${reportEnabled == true and e.bookingId() != null}" th:href="@{/bookings(bookingId=${e.bookingId()})}">View booking ↗</a>
+                    <small th:if="${e.status() != null}" th:text="${#strings.replace(e.status(),'_',' ')}"></small>
+                </div>
+                <div class="op-event">
+                    <a translate="no" th:if="${eid != null}" th:href="@{/events/{id}(id=${eid})}" th:text="${names.get(eid) ?: 'Event #' + eid}"></a>
+                    <small th:if="${eid == null}">Event unknown</small>
+                    <small th:if="${e.quantity() != null}" th:text="${e.quantity() + (e.quantity() == 1 ? ' ticket' : ' tickets')}"></small>
+                </div>
+                <div class="op-result">
+                    <span th:text="${e.outcome() == 'SUCCESS' ? 'Successful' : (e.outcome() == 'IN_PROGRESS' ? 'In progress' : 'Failed')}"></span>
+                    <small th:if="${e.httpStatus() != null}" th:text="${'HTTP ' + e.httpStatus()}"></small>
+                </div>
+                <div class="op-problem" th:if="${e.problem() != null}" th:text="${e.problem()}"></div>
+            </li>
+        </ol>
+        <div class="op-empty" th:if="${#lists.isEmpty(entries)}">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="m31 31 12 12M10 20h5l4-8 4 16 4-8h4"/></svg>
+            <h3 th:text="${filtered ? 'No matching operations' : 'No booking activity yet'}"></h3>
+            <a th:if="${filtered}" th:href="@{${timeline}}">Show all activity</a>
+            <p th:unless="${filtered}">Refresh after the next booking, change, payment or cancellation.</p>
+        </div>
+    </section>
+    <p class="op-note">This log keeps the last 250 operations since the server started. Select a booking number to trace its changes. Attempts without a linked event appear under All events.</p>
+</main>
+</body>
+</html>

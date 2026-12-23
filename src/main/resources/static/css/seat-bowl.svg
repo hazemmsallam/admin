@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 360">
+<defs>
+<radialGradient id="light" cy="0" r=".9"><stop stop-color="#463190"/><stop offset="1" stop-color="#15122f"/></radialGradient>
+<g id="row"><rect fill="currentColor" width="21" height="26" y="-20" rx="6"/><rect fill="#fff" fill-opacity=".3" width="21" height="6" rx="3" y="-19"/><rect fill="#fff" fill-opacity=".2" width="25" height="10" x="-2" y="-6" rx="4"/></g>
+<g id="arc"><use href="#row" transform="rotate(-45.5) translate(-10 500)"/><use href="#row" transform="rotate(-42.5) translate(-10 500)"/><use href="#row" transform="rotate(-39.5) translate(-10 500)"/><use href="#row" transform="rotate(-36.5) translate(-10 500)"/><use href="#row" transform="rotate(-33.5) translate(-10 500)"/><use href="#row" transform="rotate(-30.5) translate(-10 500)"/><use href="#row" transform="rotate(-27.5) translate(-10 500)"/><use href="#row" transform="rotate(-24.5) translate(-10 500)"/><use href="#row" transform="rotate(-21.5) translate(-10 500)"/><use href="#row" transform="rotate(-18.5) translate(-10 500)"/><use href="#row" transform="rotate(-15.5) translate(-10 500)"/><use href="#row" transform="rotate(-12.5) translate(-10 500)"/><use href="#row" transform="rotate(-9.5) translate(-10 500)"/><use href="#row" transform="rotate(-6.5) translate(-10 500)"/><use href="#row" transform="rotate(-3.5) translate(-10 500)"/><use href="#row" transform="rotate(3.5) translate(-10 500)"/><use href="#row" transform="rotate(6.5) translate(-10 500)"/><use href="#row" transform="rotate(9.5) translate(-10 500)"/><use href="#row" transform="rotate(12.5) translate(-10 500)"/><use href="#row" transform="rotate(15.5) translate(-10 500)"/><use href="#row" transform="rotate(18.5) translate(-10 500)"/><use href="#row" transform="rotate(21.5) translate(-10 500)"/><use href="#row" transform="rotate(24.5) translate(-10 500)"/><use href="#row" transform="rotate(27.5) translate(-10 500)"/><use href="#row" transform="rotate(30.5) translate(-10 500)"/><use href="#row" transform="rotate(33.5) translate(-10 500)"/><use href="#row" transform="rotate(36.5) translate(-10 500)"/><use href="#row" transform="rotate(39.5) translate(-10 500)"/><use href="#row" transform="rotate(42.5) translate(-10 500)"/><use href="#row" transform="rotate(45.5) translate(-10 500)"/></g></defs>
+<rect fill="url(#light)" width="700" height="360"/>
+<g transform="translate(350 -12) scale(1 .74)">
+<path d="M-130 56Q0 114 130 56L130 7H-130Z" fill="#9885ff"/><path d="M-130 46Q0 103 130 46V7H-130Z" fill="#cabbff"/>
+<g color="#ff6381"><use href="#arc" transform="scale(0.328)"/></g>
+<g color="#ff8e78"><use href="#arc" transform="scale(0.408)"/></g>
+<g color="#f9b55a"><use href="#arc" transform="scale(0.488)"/></g>
+<g color="#f9b55a"><use href="#arc" transform="scale(0.568)"/></g>
+<g color="#a98afb"><use href="#arc" transform="scale(0.648)"/></g>
+<g color="#9871ff"><use href="#arc" transform="scale(0.728)"/></g>
+<g color="#8466fa"><use href="#arc" transform="scale(0.808)"/></g>
+<g color="#5795f3"><use href="#arc" transform="scale(0.888)"/></g>
+<g color="#5795f3"><use href="#arc" transform="scale(0.968)"/></g>
+</g></svg>

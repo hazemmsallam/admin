@@ -1,0 +1,12 @@
+#inspector [data-chair-mode="assignment"] { grid-column:1/-1 }
+#inspector .trial { border-top:1px solid var(--line); padding-top:8px }
+#inspector .trial > button { width:100%; margin-top:10px }
+#inspector .trial .row span { font-size:12px; color:#515a76; margin-top:34px }
+#inspector .trial-key { display:flex; align-items:center; gap:6px; color:#505975; margin-bottom:0 }
+.trial-key i { width:10px; height:10px; border-radius:3px; background:#00885d }
+.trial-key i+i { margin-left:6px; background:#c3344b }
+#inspector .trial-result { margin-top:12px; padding:12px; border-radius:10px; background:#e6f6ef; color:#005e41; font-size:13px }
+#inspector .trial :is(ul,ol) { padding:0; margin:8px 0 0; list-style:none; max-height:190px; overflow:auto; font-size:12px; line-height:1.9; overflow-wrap:anywhere }
+#view #side3 .trial p { color:#515a76 }
+#inspector .trial [role="alert"],#view #side3 .trial [role="alert"] { color:#a02143 }
+#map .trial-chair { stroke:#fff; stroke-width:1.6px; paint-order:stroke fill; cursor:pointer }

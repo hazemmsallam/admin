@@ -41,4 +41,12 @@ public class EventForm {
 
     @NotNull
     private Long hallId;
+
+    @jakarta.validation.constraints.Positive
+    private Long layoutId;
+
+    @jakarta.validation.constraints.Min(1)
+    private Integer maxTicketsPerBooking;
+
+    private boolean seatMap3d;
 }

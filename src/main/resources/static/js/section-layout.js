@@ -31,9 +31,16 @@
  */
 (function () {
     "use strict";
+    const uiText = text => window.AdminLanguage?.t(text) ?? text;
 
     var canvas = document.getElementById("seatCanvas");
     if (!canvas) { return; }
+
+    function compatibleTiering(mode, tiering) {
+        if (!tiering) return undefined;
+        if (tiering.mode === "AUTO") return tiering;
+        return (mode === "GENERAL_ADMISSION") === (tiering.mode === "TERRACE") ? tiering : undefined;
+    }
 
     var SVG_NS = "http://www.w3.org/2000/svg";
     var PALETTE = ["#2E75DC", "#9A5CF5", "#23A094", "#E0803B", "#D8574F", "#3FA34D", "#B4497E", "#5C6BC0"];
@@ -47,6 +54,9 @@
     var selected = null;         // primary section: drives the inspector + transform handles
     var selection = [];          // all selected sections (includes `selected`); move together
     var editing = false;         // section-edit mode on/off
+    var stagePoints = JSON.parse(document.getElementById("stageData").textContent) || [];
+    var savedStage = stagePoints;
+    var defaultStage = canvas.querySelector(".stage-abs");
     var draft = null;            // in-progress free-draw polygon
     var marquee = null;          // in-progress rubber-band rectangle
     var soloKey = null;          // section key being edited alone inside its group (Alt+click)
@@ -111,6 +121,7 @@
             currency: s.currency || "JOD",
             capacity: s.capacity != null ? s.capacity : null,
             serviceFeePerTicket: s.serviceFeePerTicket,
+            tiering: compatibleTiering(s.bookingMode, s.tiering),
             color: s.color || PALETTE[sections.length % PALETTE.length],
             shapeKind: s.shapeKind || "POLYGON",
             points: (s.points || []).map(function (p) { return [num(p.x), num(p.y)]; })
@@ -489,6 +500,56 @@
         });
     }
 
+    // A stage uses the same canvas coordinates as sections, but never joins the
+    // section collection, seat assignment, capacity or pricing calculations.
+
+    var stageDraw = document.getElementById("btnStageDraw");
+    var stageUndo = document.getElementById("btnStageUndo");
+    var stageReset = document.getElementById("btnStageReset");
+
+    function setStage(points) {
+        stagePoints = points;
+        cancelDraft();
+        setStatus("Unsaved stage changes");
+        notify();
+    }
+
+    stageDraw.addEventListener("click", function () {
+        if (draft) { cancelDraft(); return; }
+        draft = { stage: true, points: [] };
+        stageDraw.textContent = "Cancel stage";
+        stageUndo.classList.remove("hidden");
+        btnFinish.classList.remove("hidden");
+        setStatus("Click stage corners in order. Finish closes the outline. Esc cancels.");
+        renderAll();
+    });
+    stageUndo.addEventListener("click", function () {
+        if (draft && draft.stage) { draft.points.pop(); renderAll(); }
+    });
+    stageReset.addEventListener("click", function () { setStage([]); });
+    document.addEventListener("keydown", function (e) {
+        if (draft && draft.stage && e.key === "Escape") {
+            e.stopImmediatePropagation();
+            cancelDraft();
+        }
+    }, true);
+    // Capture before the seat marquee and section drag handlers, including over existing items.
+    canvas.addEventListener("pointerdown", function (e) {
+        if (!editing || !draft || !draft.stage || e.button !== 0) { return; }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        var p = toCanvas(e);
+        var x = Math.round(p.x), y = Math.round(p.y);
+        var points = draft.points;
+        if (points.length >= 3 && x === points[0][0] && y === points[0][1]) {
+            finishDraft();
+            return;
+        }
+        if (points.length >= 512 || points.some(function (v) { return v[0] === x && v[1] === y; })) { return; }
+        points.push([x, y]);
+        renderAll();
+    }, true);
+
     // --- Free-draw ------------------------------------------------------------
     if (btnDraw) {
         btnDraw.addEventListener("click", function () {
@@ -502,12 +563,19 @@
     if (btnFinish) { btnFinish.addEventListener("click", finishDraft); }
 
     function finishDraft() {
+        if (draft && draft.stage) {
+            if (draft.points.length < 3) { setStatus("Add at least three stage corners."); return; }
+            setStage(draft.points.map(function (p) { return { x: p[0], y: p[1] }; }));
+            return;
+        }
         if (draft && draft.points.length >= 3) {
             addSection(draft.points.slice());
         }
         cancelDraft();
     }
     function cancelDraft() {
+        stageDraw.textContent = "Draw stage";
+        stageUndo.classList.add("hidden");
         draft = null;
         setStatus("");
         if (btnFinish) { btnFinish.classList.add("hidden"); }
@@ -684,6 +752,17 @@
             return null;
         },
         all: function () { return groupList; },
+        addTableSets: function (sets) {
+            sets.forEach(function (item) {
+                groupList.push({
+                    id: "g" + nextGroupId++, name: item.label,
+                    members: { sections: [], seats: item.seats, tables: [item.table] }
+                });
+            });
+            renderOutliner();
+            refreshCommandState();
+            notify();
+        },
         remove: function (g) { var i = groupList.indexOf(g); if (i !== -1) { groupList.splice(i, 1); } },
         rekey: function (kind, oldKey, newKey) {
             var arr = kind === "section" ? "sections" : kind === "seat" ? "seats" : "tables";
@@ -900,6 +979,7 @@
                     list.forEach(function (p) {
                         var o = document.createElement("option");
                         o.value = p.id;
+                        o.translate = false;
                         var bits = [];
                         if (p.sectionCount) { bits.push(p.sectionCount + " sec"); }
                         if (p.seatCount) { bits.push(p.seatCount + " seats"); }
@@ -920,7 +1000,7 @@
                 setStatus("Select something first, then save it as a preset.");
                 return;
             }
-            var name = window.prompt("Name this preset (must be unique):", "");
+            var name = window.prompt(uiText("Name this preset (must be unique):"), "");
             if (name === null) { return; }
             name = name.trim();
             if (!name) { setStatus("A preset needs a name."); return; }
@@ -960,6 +1040,7 @@
                             currency: s.currency,
                             capacity: s.capacity,
                             serviceFeePerTicket: s.serviceFeePerTicket,
+                            tiering: s.tiering,
                             shapeKind: s.shapeKind || "POLYGON",
                             points: s.points.map(function (p) { return { x: p[0], y: p[1] }; }),
                             color: s.color
@@ -997,6 +1078,7 @@
                     return {
                         name: s.name, mode: s.bookingMode,
                         currency: s.currency, capacity: s.capacity, serviceFeePerTicket: s.serviceFeePerTicket, color: s.color,
+                        tiering: compatibleTiering(s.bookingMode, s.tiering),
                         shapeKind: s.shapeKind,
                         points: (s.points || []).map(function (p) { return [p.x, p.y]; })
                     };
@@ -1041,7 +1123,7 @@
         function remove() {
             if (!picker || !picker.value) { setStatus("Pick a preset to delete."); return; }
             var label = picker.options[picker.selectedIndex].textContent;
-            if (!window.confirm("Delete the preset “" + label + "”? This cannot be undone.")) { return; }
+            if (!window.confirm(uiText("Delete the preset “" + label + "”? This cannot be undone."))) { return; }
             fetch("/layout-presets/" + picker.value, { method: "DELETE", headers: headers() })
                 .then(function (r) {
                     setStatus(r.ok ? "Preset deleted." : "Could not delete that preset.");
@@ -1231,6 +1313,7 @@
                 return {
                     name: s.name, mode: s.mode, currency: s.currency,
                     capacity: s.capacity, serviceFeePerTicket: s.serviceFeePerTicket, color: s.color, shapeKind: s.shapeKind,
+                    tiering: structuredClone(compatibleTiering(s.mode, s.tiering)),
                     points: s.points.map(function (p) { return [p[0] - box.minX, p[1] - box.minY]; })
                 };
             }),
@@ -1338,8 +1421,9 @@
         var fresh = block.sections.map(function (src) {
             var s = {
                 key: "sdraft:" + nextDraftKey++, id: null,
-                name: uniqueName(src.name), mode: src.mode,
+                name: src.name, mode: src.mode,
                 currency: src.currency, capacity: src.capacity, serviceFeePerTicket: src.serviceFeePerTicket,
+                tiering: structuredClone(src.tiering),
                 color: src.color || PALETTE[sections.length % PALETTE.length],
                 shapeKind: src.shapeKind || "POLYGON",
                 points: src.points.map(function (p) { return [p[0] + placed.dx, p[1] + placed.dy]; })
@@ -1355,9 +1439,7 @@
                 var source = block.seats[index];
                 var seat = placements.get(key);
                 var section = source.sectionIndex == null
-                    ? fresh.find(function (candidate, i) {
-                        return candidate.mode === "SEATED" && block.sections[i].name === source.section;
-                    }) || fresh.find(function (candidate) {
+                    ? fresh.find(function (candidate) {
                         return candidate.mode === "SEATED" && containsPoint(candidate.points,
                             seat.x + seat.w / 2, seat.y + seat.h / 2);
                     })
@@ -1414,13 +1496,6 @@
         return parts.join(" + ");
     }
 
-    // Sections are matched to server ids by name, so a copy needs a distinct name.
-    function uniqueName(base) {
-        var name = base + " copy", n = 2;
-        var taken = function (v) { return sections.some(function (s) { return s.name === v; }); };
-        while (taken(name)) { name = base + " copy " + (n++); }
-        return name;
-    }
 
     // --- Keyboard: copy/paste, arrow-nudge, delete ----------------------------
     document.addEventListener("keydown", function (e) {
@@ -1544,7 +1619,9 @@
         var h = parseInt(canvas.dataset.h, 10) || 600;
         var targets = { x: [w / 2], y: [h / 2] };
         var stage = canvas.querySelector(".stage-abs");
-        if (stage) {
+        if (stagePoints.length) {
+            stagePoints.forEach(function (p) { targets.x.push(p.x); targets.y.push(p.y); });
+        } else if (stage) {
             targets.x.push(stage.offsetLeft - stage.offsetWidth / 2,
                 stage.offsetLeft + stage.offsetWidth / 2);
             targets.y.push(stage.offsetTop, stage.offsetTop + stage.offsetHeight);
@@ -1666,8 +1743,23 @@
         svg.setAttribute("viewBox", "0 0 " + w + " " + h);
         svg.setAttribute("width", w);
         svg.setAttribute("height", h);
+        var drawingStage = draft && draft.stage;
+        defaultStage.style.display = stagePoints.length || drawingStage ? "none" : "";
+        if (stagePoints.length && !drawingStage) {
+            var outline = document.createElementNS(SVG_NS, "path");
+            outline.setAttribute("d", "M" + stagePoints.map(function (p) { return p.x + "," + p.y; }).join(" L") + " Z");
+            outline.setAttribute("fill", "#243146");
+            outline.setAttribute("stroke", "#8297af");
+            outline.setAttribute("stroke-width", "2");
+            outline.setAttribute("aria-label", "Stage");
+            var title = document.createElementNS(SVG_NS, "title");
+            title.textContent = "Stage";
+            outline.appendChild(title);
+            svg.appendChild(outline);
+        }
 
-        sections.forEach(function (s) {
+        const captions = HallSectionIdentity.captions(sections);
+        sections.forEach(function (s, index) {
             if (s.points.length < 2) { return; }
             var sel = isSel(s);
 			// Safely checks if Groups and Groups.groupOf exist before calling it
@@ -1689,7 +1781,7 @@
             label.setAttribute("x", c[0]); label.setAttribute("y", c[1]);
             label.setAttribute("text-anchor", "middle");
             label.setAttribute("class", "section-label");
-            label.textContent = s.name + (s.mode === "GENERAL_ADMISSION" ? " (GA)" : "")
+            label.textContent = captions[index] + (s.mode === "GENERAL_ADMISSION" ? " (GA)" : "")
                 + (grouped ? "  ⛓ " + grouped.name : "");
             label.style.pointerEvents = "none";
             svg.appendChild(label);
@@ -1812,6 +1904,20 @@
             pl.setAttribute("stroke-width", 2);
             pl.setAttribute("stroke-dasharray", "6 4");
             svg.appendChild(pl);
+            if (draft.stage) {
+                if (draft.points.length >= 3) {
+                    pl.setAttribute("fill", "#243146");
+                    pl.setAttribute("fill-opacity", "0.6");
+                }
+                draft.points.forEach(function (point) {
+                    var dot = document.createElementNS(SVG_NS, "circle");
+                    dot.setAttribute("cx", point[0]);
+                    dot.setAttribute("cy", point[1]);
+                    dot.setAttribute("r", 4);
+                    dot.setAttribute("fill", "#f59e0b");
+                    svg.appendChild(dot);
+                });
+            }
         }
 
         // The seat editor draws its own marquee overlay for the same drag; only draw ours when it
@@ -2146,6 +2252,7 @@
         var bb = bbox(s.points);
         var cx = (bb.minX + bb.maxX) / 2, cy = (bb.minY + bb.maxY) / 2;
         var orig = s.points.map(function (p) { return p.slice(); });
+        var tierAngle = s.tiering?.mode === "TIERED" ? s.tiering.angle : null;
         var editor = window.SeatBoundsOverride && window.HallSeatEditor;
         var state = editor ? editor.getState() : { seats: [], tables: [] };
         var seats = s.mode === "SEATED" ? state.seats.filter(function (seat) {
@@ -2184,6 +2291,10 @@
             }
             if (!applySectionPoints(s, points)) { return false; }
             ensureSectionsFit([s]);
+            if (seatPatches.length && tierAngle != null) {
+                // Each pointer move uses the original angle rather than accumulating deltas.
+                s.tiering.angle = ((Math.round(tierAngle + degrees) % 360) + 540) % 360 - 180;
+            }
             if (seatPatches.length) { editor.applySpatialPatch(seatPatches, { transient: true }); }
             if (tablePatches.length) { editor.applyTablePatch(tablePatches, { transient: true }); }
             renderAll();
@@ -2251,6 +2362,29 @@
 
     // --- Public bridge --------------------------------------------------------
     window.HallSectionEditor = {
+        // The old seat grid has no way to infer empty treads from row labels.
+        // Persist the physical steps together with the newly fitted seats.
+        setTierHeights: function (key, heights) {
+            const section = sections.find(s => s.key === key);
+            if (section?.tiering?.mode === "TIERED") {
+                section.tiering = {...section.tiering, heights: {...heights}};
+            }
+        },
+        stagePoints: function () { return stagePoints; },
+        drawingStage: function () { return !!(draft && draft.stage); },
+        replaceStage: setStage,
+        restoreStage: function () {
+            if (stagePoints !== savedStage) { setStage(savedStage); }
+        },
+        commitStage: function (points) {
+            savedStage = points || [];
+            stagePoints = savedStage;
+            renderAll();
+        },
+        stageOverlaps: function (rect) {
+            return polygonsOverlap(stagePoints.map(function (p) { return [p.x, p.y]; }),
+                [[rect.left, rect.top], [rect.right, rect.top], [rect.right, rect.bottom], [rect.left, rect.bottom]]);
+        },
         // The payload sent to PUT /halls/{id}/seats as `sections`.
         hasOverlappingSections: function (items) {
             var candidates = items ? items.map(function (section) {
@@ -2268,6 +2402,7 @@
                     currency: s.currency || null,
                     capacity: s.mode === "GENERAL_ADMISSION" ? s.capacity : null,
                     serviceFeePerTicket: s.serviceFeePerTicket,
+                    tiering: compatibleTiering(s.mode, s.tiering),
                     shapeKind: s.shapeKind || "POLYGON",
                     points: s.points.map(function (p) { return { x: p[0], y: p[1] }; }),
                     color: s.color || null
@@ -2294,6 +2429,7 @@
                     currency: item.currency || "JOD",
                     capacity: item.capacity != null ? Number(item.capacity) : null,
                     serviceFeePerTicket: item.serviceFeePerTicket,
+                    tiering: structuredClone(compatibleTiering(item.bookingMode, item.tiering)),
                     color: item.color || PALETTE[index % PALETTE.length],
                     shapeKind: item.shapeKind || "POLYGON",
                     points: (item.points || []).map(function (point) {
@@ -2344,6 +2480,7 @@
                 return {
                     key: s.key, id: s.id, name: s.name, mode: s.mode,
                     currency: s.currency, capacity: s.capacity,
+                    tiering: compatibleTiering(s.mode, s.tiering),
                     color: s.color, points: s.points.map(function (p) { return { x: p[0], y: p[1] }; })
                 };
             });
@@ -2379,18 +2516,15 @@
             renderOutliner();
             notify();
         },
-        // After a save, refresh ids by matching section name.
-        applyServerIds: function (serverSections) {
-            var idByName = {};
-            (serverSections || []).forEach(function (s) { idByName[s.name] = s.id; });
+        applyServerIds: function (savedIds) {
             sections.forEach(function (s) {
-                if (idByName[s.name] != null) {
-                    var oldKey = s.key;
-                    s.id = idByName[s.name];
-                    s.key = "section:" + s.id;
-                    if (oldKey !== s.key) { Groups.rekey("section", oldKey, s.key); }
-                }
+                var oldKey = s.key;
+                if (!compatibleTiering(s.mode, s.tiering)) { delete s.tiering; }
+                s.id = savedIds.get(oldKey);
+                s.key = "section:" + s.id;
+                if (oldKey !== s.key) { Groups.rekey("section", oldKey, s.key); }
             });
+            renderAll();
         }
     };
 

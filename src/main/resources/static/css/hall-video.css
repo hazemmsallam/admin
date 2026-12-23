@@ -1,0 +1,27 @@
+.hall-video { scroll-margin-top:90px }
+.hall-video .hg-cover { background:linear-gradient(120deg,#ff927c,#cb4b9e 52%,#793eed) }
+.hall-video summary { background:linear-gradient(110deg,#ff648813,transparent 55%) }
+.hv-current,.hv-upload>div { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; font-size:14px; color:var(--muted) }
+.hv-watch { margin-inline-start:auto; color:var(--primary); font-weight:600 }
+.hall-video fieldset { padding:0; margin:18px 0 0; min-width:0; border:0 }
+.hall-video legend,.hv-link { padding:0; font-size:13px; font-weight:600 }
+.hv-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:8px 0 0; max-width:610px }
+.hv-choices label {
+    color:var(--muted); font-size:14px; display:flex; gap:9px; align-items:center;
+    padding:13px 16px; border-radius:12px; border:1px solid #393c55; cursor:pointer; background:#141625;
+}
+.hv-choices input { accent-color:#9977ff; width:16px; height:16px; margin:0 }
+.hv-choices label:has(:checked) { color:var(--ink); border-color:#b79aff; background:#342956 }
+.hv-choices label:focus-within,.hv-choices label:hover { border-color:var(--primary) }
+.hv-link { display:grid; gap:7px; max-width:610px; margin-top:16px }
+.hv-link input { width:100%; min-width:0; font-weight:400 }
+.hv-upload { margin-top:16px; display:flex; gap:14px; align-items:center; flex-wrap:wrap }
+.hv-upload video { width:min(300px,100%); max-height:168px; border-radius:12px; background:#121422 }
+.hv-filename { font-size:13px; overflow-wrap:anywhere }
+@media(max-width:650px) {
+    .hv-choices { grid-template-columns:1fr }
+    .hv-watch { margin:0 }
+    .hv-upload video { width:100% }
+    .hall-video .btn { min-height:42px }
+    .hv-link input { font-size:16px }
+}

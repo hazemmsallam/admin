@@ -12,6 +12,7 @@ public record PresetSectionItem(
         String shapeKind,
         List<PointItem> points,
         String color,
-        BigDecimal serviceFeePerTicket
+        BigDecimal serviceFeePerTicket,
+        SectionTiering tiering
 ) {
 }

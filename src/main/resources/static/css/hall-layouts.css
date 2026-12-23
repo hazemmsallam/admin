@@ -1,0 +1,21 @@
+.layout-library h2 { margin:0; font-size:1.12rem; }
+.layout-library p { margin:4px 0 0; color:var(--muted); font-size:.88rem; }
+.layout-library :is(.library-header,.library-actions,li) { display:flex; flex-wrap:wrap; align-items:center; gap:12px; justify-content:space-between; }
+.layout-library ul { list-style:none; margin:18px 0 0; padding:0; display:grid; gap:8px; }
+.layout-library li { border:1px solid var(--line); padding:12px 14px; border-radius:12px; background:var(--bg); }
+.layout-library li[aria-current=true] { border-color:var(--accent); background:#272240; }
+.library-name { flex:1 1 250px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0; }
+.library-name strong { overflow-wrap:anywhere; }
+.library-name span { border-radius:20px; padding:2px 10px; background:#353851; color:var(--ink); font-size:12px; }
+.library-name .library-default { background:var(--success-bg); color:var(--success-ink); }
+.library-name small { width:100%; font-variant-numeric:tabular-nums; color:var(--muted); }
+.layout-library .library-actions { justify-content:flex-end; font-size:.88rem; gap:8px; }
+.library-actions form { margin:0; }
+.layout-library dialog { width:min(430px,92vw); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); padding:24px; background:var(--surface); }
+.layout-library dialog::backdrop { background:#090816b8; }
+.layout-library dialog p { margin-bottom:20px; overflow-wrap:anywhere; }
+.layout-library .library-choice { display:flex; align-items:center; gap:8px; font-size:.9rem; margin-bottom:24px; cursor:pointer; }
+.layout-library .library-choice input { margin:0; width:auto; accent-color:var(--accent); }
+@media (max-width:680px) {
+    .layout-library .library-actions { justify-content:flex-start; }
+}

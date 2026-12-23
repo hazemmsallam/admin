@@ -17,6 +17,8 @@ public record EventSummaryResponse(
         Long hallId,
         String hallName,
         String hallAddress,
-        boolean seated
+        boolean seated,
+        Long layoutId,
+        String layoutName
 ) {
 }

@@ -6,6 +6,8 @@ import com.eventticketing.admin.client.dto.CreateLayoutPresetRequest;
 import com.eventticketing.admin.client.dto.CreateOrganizerRequest;
 import com.eventticketing.admin.client.dto.EventResponse;
 import com.eventticketing.admin.client.dto.EventSummaryResponse;
+import com.eventticketing.admin.client.dto.HallImages;
+import com.eventticketing.admin.client.dto.HallLayout;
 import com.eventticketing.admin.client.dto.HallResponse;
 import com.eventticketing.admin.client.dto.HallSummaryResponse;
 import com.eventticketing.admin.client.dto.LayoutPresetResponse;
@@ -16,6 +18,7 @@ import com.eventticketing.admin.client.dto.UpdateEventStatusRequest;
 import com.eventticketing.admin.client.dto.UpdateHallRequest;
 import com.eventticketing.admin.client.dto.UpdateHallSeatsRequest;
 import com.eventticketing.admin.client.dto.UpdateSeatLayoutRequest;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -42,6 +45,8 @@ public class TicketingClient {
     private static final ParameterizedTypeReference<List<HallSummaryResponse>> HALL_LIST =
             new ParameterizedTypeReference<>() {
             };
+    private static final ParameterizedTypeReference<List<HallLayout>> HALL_LAYOUTS =
+            new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<EventSummaryResponse>> EVENT_LIST =
             new ParameterizedTypeReference<>() {
             };
@@ -87,6 +92,29 @@ public class TicketingClient {
         return rest.get().uri("/api/halls/{id}", id).retrieve().body(HallResponse.class);
     }
 
+    public List<HallLayout> hallLayouts(Long id) {
+        return rest.get().uri("/api/halls/{id}/layouts", id).retrieve().body(HALL_LAYOUTS);
+    }
+
+    public HallLayout createLayout(Long sourceId, String name, boolean makeDefault, boolean clone) {
+        String path = clone ? "/api/halls/{id}/layouts/clone" : "/api/halls/{id}/layouts";
+        return rest.post().uri(path, sourceId)
+                .body(Map.of("name", name, "defaultLayout", makeDefault))
+                .retrieve().body(HallLayout.class);
+    }
+
+    public void setDefaultLayout(Long id) {
+        rest.put().uri("/api/halls/{id}/layouts/default", id).retrieve().toBodilessEntity();
+    }
+
+    public HallImages updateHallImages(Long id, HallImages request) {
+        return rest.put().uri("/api/halls/{id}/images", id).body(request).retrieve().body(HallImages.class);
+    }
+
+    public byte[] getHallImage(String filename) {
+        return rest.get().uri("/uploads/{filename}", filename).retrieve().body(byte[].class);
+    }
+
     public HallResponse createHall(CreateHallRequest request) {
         return rest.post().uri("/api/halls").body(request).retrieve().body(HallResponse.class);
     }
@@ -101,6 +129,10 @@ public class TicketingClient {
 
     public HallResponse updateHallSeats(Long id, UpdateHallSeatsRequest request) {
         return rest.put().uri("/api/halls/{id}/seats", id).body(request).retrieve().body(HallResponse.class);
+    }
+
+    public JsonNode previewAssignment(JsonNode draft) {
+        return rest.post().uri("/api/halls/assignment-preview").body(draft).retrieve().body(JsonNode.class);
     }
 
     public void deleteHall(Long id) {

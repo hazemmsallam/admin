@@ -6,12 +6,17 @@
 <main class="container">
     <div th:replace="~{fragments/common :: flash}"></div>
     <div class="page-head">
-        <h1 th:text="${event.name()}">Event</h1>
+        <h1 translate="no" th:text="${event.name()}">Event</h1>
         <div>
+            <a class="btn" th:href="@{/bookings(eventId=${event.id()})}">Bookings</a>
+            <a class="btn secondary" th:if="${event.status() == 'PUBLISHED' or event.status() == 'SOLD_OUT'}" th:href="@{/bookings/live(eventId=${event.id()})}">Live occupancy</a>
+            <a class="btn secondary" th:if="${event.hall() != null and event.hall().seated()}" th:href="@{/events/{id}/appearance(id=${event.id()})}">Appearance</a>
+            <a class="btn secondary" th:href="@{/events/{id}/tables(id=${event.id()})}">Table sales</a>
+            <a class="btn secondary" th:href="@{/events/{id}/ticket-inventory(id=${event.id()})}">Ticket inventory</a>
             <a th:href="@{/events/{id}/edit(id=${event.id()})}" class="btn secondary">Edit</a>
             <a th:href="@{/events/{id}/pricing(id=${event.id()})}" class="btn secondary">Pricing</a>
             <form class="inline" th:action="@{/events/{id}/delete(id=${event.id()})}" method="post"
-                  onsubmit="return confirm('Delete this event?');">
+                  onsubmit="return confirm(window.AdminLanguage?.t('Delete this event?') || 'Delete this event?');">
                 <button type="submit" class="btn danger">Delete</button>
             </form>
         </div>
@@ -24,29 +29,31 @@
                  style="width:220px;max-width:100%;border-radius:10px;border:1px solid var(--line);object-fit:cover"/>
             <div style="flex:1;min-width:240px">
                 <p th:if="${event.tagline() != null and !#strings.isEmpty(event.tagline())}"
-                   th:text="${event.tagline()}"
+                   translate="no" th:text="${event.tagline()}"
                    style="margin:0 0 8px;letter-spacing:.14em;font-weight:700;color:var(--muted);text-transform:uppercase">
                     TAGLINE</p>
                 <p><strong>Status:</strong>
                     <span class="badge" th:classappend="${event.status()}" th:text="${event.status()}">STATUS</span>
+                    <span class="sales-ended" th:if="${event.endAt() != null and !event.endAt().isAfter(now)}">Ended · sales closed</span>
                     <span th:if="${event.featured() != null and event.featured()}"
                           class="badge" style="background:#fff2d9;color:#96650a;margin-left:6px">FEATURED</span>
                 </p>
-                <p><strong>Category:</strong> <span th:text="${event.category()}">cat</span></p>
+                <p><strong>Category:</strong> <span translate="no" th:text="${event.category()}">cat</span></p>
                 <p th:if="${event.tags() != null and !#lists.isEmpty(event.tags())}">
                     <strong>Tags:</strong>
                     <span th:each="t : ${event.tags()}" class="badge"
                           style="background:#eef1f6;color:#55607a;margin-right:4px"
-                          th:text="${t}">tag</span>
+                          translate="no" th:text="${t}">tag</span>
                 </p>
-                <p><strong>Description:</strong> <span th:text="${event.description()}">desc</span></p>
+                <p><strong>Description:</strong> <span translate="no" th:text="${event.description()}">desc</span></p>
                 <p><strong>Starts:</strong> <span th:text="${event.startAt()}">start</span></p>
                 <p><strong>Ends:</strong> <span th:text="${event.endAt()}">end</span></p>
                 <p><strong>Max capacity:</strong> <span th:text="${event.maxCapacity()}">0</span></p>
-                <p><strong>Organizer:</strong> <span th:text="${event.organizer() != null ? event.organizer().name() : '—'}">org</span></p>
+                <p><strong>Organizer:</strong> <span translate="no" th:text="${event.organizer() != null ? event.organizer().name() : '—'}">org</span></p>
                 <p><strong>Hall:</strong>
-                    <a th:if="${event.hall() != null}" th:href="@{/halls/{id}(id=${event.hall().id()})}"
-                       th:text="${event.hall().name()} + (${event.hall().seated()} ? ' (seated)' : ' (GA)')">hall</a>
+                    <a th:if="${event.hall() != null}" th:href="@{/halls/{id}(id=${layoutsEnabled == true ? event.effectiveLayoutId() : event.hall().id()})}"><span
+                       translate="no" th:text="${event.hall().name()}">hall</span> <span th:text="${event.hall().seated()} ? '(seated)' : '(GA)'"></span></a>
+                    <span th:if="${layoutsEnabled == true and event.layoutName() != null}" translate="no" th:text="| · ${event.layoutName()}|"></span>
                 </p>
             </div>
         </div>
@@ -69,7 +76,7 @@
             <thead><tr><th>Section</th><th>Price</th></tr></thead>
             <tbody>
             <tr th:each="p : ${event.pricing()}">
-                <td><span class="badge" th:text="${p.sectionName()}">Section</span></td>
+                <td><span class="badge" data-section-caption translate="no" th:attr="data-section-id=${p.sectionId()}" th:text="${p.sectionName()}">Section</span></td>
                 <td th:text="${p.price()}">0.00</td>
             </tr>
             </tbody>

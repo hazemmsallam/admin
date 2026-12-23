@@ -15,6 +15,16 @@ public record HallResponse(
         Integer layoutHeight,
         List<SeatResponse> seats,
         List<LayoutObjectResponse> layoutObjects,
-        List<SectionResponse> sections
+        List<SectionResponse> sections,
+        List<PointItem> stagePoints,
+        String venueStyle,
+        List<String> imageUrls,
+        Long hallId,
+        String layoutName,
+        boolean defaultLayout,
+        List<StandItem> stands
 ) {
+    public HallResponse {
+        if (imageUrls == null) imageUrls = List.of();
+    }
 }

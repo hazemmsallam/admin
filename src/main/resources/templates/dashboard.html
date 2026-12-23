@@ -1,34 +1,84 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/common :: head('Dashboard')}"></head>
 <body>
 <header th:replace="~{fragments/common :: topbar}"></header>
-<main class="container">
+<main class="container dashboard">
     <div th:replace="~{fragments/common :: flash}"></div>
-    <div class="page-head"><h1>Dashboard</h1></div>
-
-    <div class="card">
-        <div class="stat-grid">
-            <a class="stat" th:href="@{/organizers}">
-                <div class="num" th:text="${organizerCount}">0</div>
-                <div class="label">Organizers</div>
-            </a>
-            <a class="stat" th:href="@{/halls}">
-                <div class="num" th:text="${hallCount}">0</div>
-                <div class="label">Halls</div>
-            </a>
-            <a class="stat" th:href="@{/events}">
-                <div class="num" th:text="${eventCount}">0</div>
-                <div class="label">Events</div>
-            </a>
+    <div class="page-head">
+        <h1>Dashboard</h1>
+        <div class="head-actions">
+            <a th:href="@{/halls/new}" class="btn secondary"><svg class="glyph g-hall" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20h20M4 20V8l8-5 8 5v12M4 10h16M8 20v-6h8v6m-4-6v6"/></svg>New hall</a>
+            <a th:href="@{/events/new}" class="btn"><svg class="glyph g-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New event</a>
         </div>
     </div>
-
-    <div class="card mt">
-        <h2 style="margin-top:0;font-size:1.05rem">Quick actions</h2>
-        <a th:href="@{/organizers/new}" class="btn secondary">New organizer</a>
-        <a th:href="@{/halls/new}" class="btn secondary">New hall</a>
-        <a th:href="@{/events/new}" class="btn secondary">New event</a>
+    <section class="spotlight" aria-label="Event spotlight">
+        <div th:replace="~{fragments/common :: stage}"></div>
+        <div class="spot-copy">
+            <div class="spot-caption"><i class="equalizer"><i></i><i></i><i></i><i></i><i></i></i>Event spotlight</div>
+            <div aria-live="polite">
+                <div th:each="e,loop : ${spotlight}" class="spot-item" th:hidden="${!loop.first}">
+                    <h2 translate="no" th:text="${e.name()}"></h2>
+                    <div class="spot-meta">
+                        <span th:if="${e.startAt()!=null}"><svg class="glyph g-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M3 10h18m-13 4h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></svg><time th:datetime="${e.startAt()}" th:text="${e.startAt()}"></time></span>
+                        <span translate="no" th:if="${e.hallName()!=null}"><svg class="glyph g-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span th:text="${e.hallName()}"></span></span>
+                    </div>
+                    <div class="spot-actions">
+                        <a class="btn light" th:href="@{/events/{id}(id=${e.id()})}">Manage event <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                        <a th:href="@{/bookings(eventId=${e.id()})}">Bookings <svg class="glyph g-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+                    </div>
+                </div>
+                <div class="spot-item" th:if="${#lists.isEmpty(spotlight)}">
+                    <h2>Your first event</h2>
+                    <p>Start with a hall, then add the lineup and ticket prices.</p>
+                    <a class="btn light" th:href="@{/halls/new}">Create a hall <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                </div>
+            </div>
+        </div>
+        <div class="slide-switch" th:if="${#lists.size(spotlight)>1}">
+            <button class="round" type="button" aria-label="Previous event"><svg class="glyph g-prev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
+            <span><b id="spot-index">1</b> / <span th:text="${#lists.size(spotlight)}"></span></span>
+            <button class="round" type="button" aria-label="Next event"><svg class="glyph g-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg></button>
+        </div>
+    </section>
+    <section class="stat-grid" aria-label="Workspace totals">
+        <a class="stat calendar" th:href="@{/events}">
+            <i class="prism"><svg class="glyph g-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M3 10h18m-13 4h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></svg></i>
+            <div><span>Total events</span><strong th:text="${eventCount}">0</strong></div>
+            <svg class="glyph g-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+        </a>
+        <a class="stat hall" th:href="@{/halls}">
+            <i class="prism"><svg class="glyph g-hall" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20h20M4 20V8l8-5 8 5v12M4 10h16M8 20v-6h8v6m-4-6v6"/></svg></i>
+            <div><span>Halls</span><strong th:text="${hallCount}">0</strong></div>
+            <svg class="glyph g-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+        </a>
+        <a class="stat people" th:href="@{/organizers}">
+            <i class="prism"><svg class="glyph g-people" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a5 5 0 0 0-5-5H8a5 5 0 0 0-5 5v2M13.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM17 4a3.5 3.5 0 0 1 0 7m1 4q4 1 4 6"/></svg></i>
+            <div><span>Organizers</span><strong th:text="${organizerCount}">0</strong></div>
+            <svg class="glyph g-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+        </a>
+    </section>
+    <div class="dash-lower">
+        <section class="collection">
+            <div class="collection-head"><h2>Event lineup</h2><a th:href="@{/events}">All events <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+            <a class="event-row" th:each="e : ${lineup}" th:href="@{/events/{id}(id=${e.id()})}">
+                <span class="thumbnail" th:attr="data-category=${e.category()}"><img th:if="${!#strings.isEmpty(e.imageUrl())}" th:src="${e.imageUrl()}" alt=""/></span>
+                <div translate="no"><strong th:text="${e.name()}"></strong><small th:text="${e.hallName()}"></small></div>
+                <time th:if="${e.startAt()!=null}" th:datetime="${e.startAt()}" th:text="${e.startAt()}"></time>
+                <span class="state" th:data-status="${e.status()}" th:text="${e.status()}"></span>
+                <svg class="glyph g-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg>
+            </a>
+            <a class="list-empty" th:if="${#lists.isEmpty(lineup)}" th:href="@{/events/new}">Add an event <svg class="glyph g-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+        </section>
+        <section class="collection">
+            <div class="collection-head"><h2>Halls</h2><a th:href="@{/halls}">All halls <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+            <a class="hall-row" th:each="h : ${halls}" th:href="@{/halls/{id}(id=${layoutsEnabled == true ? (h.defaultLayoutId() ?: h.id()) : h.id()})}">
+                <i class="mini-hall" th:classappend="${h.seated() ? 'seated' : 'open'}"></i>
+                <div><strong translate="no" th:text="${h.name()}"></strong><small th:text="${h.seated() ? 'Seated' : 'General admission'}"></small></div>
+                <span class="cap" th:text="${h.capacity()}"></span><svg class="glyph g-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg>
+            </a>
+            <a class="list-empty" th:if="${#lists.isEmpty(halls)}" th:href="@{/halls/new}">Create a hall <svg class="glyph g-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+        </section>
     </div>
 </main>
 </body>

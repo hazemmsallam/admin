@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Controller
@@ -55,6 +56,8 @@ public class EventController {
     @GetMapping
     public String list(Model model) {
         model.addAttribute("events", client.listEvents());
+        model.addAttribute("now", Instant.now());
+        model.addAttribute("layoutsEnabled", true);
         return "events/list";
     }
 
@@ -86,6 +89,8 @@ public class EventController {
     @GetMapping("/{id}")
     public String view(@PathVariable Long id, Model model) {
         model.addAttribute("event", client.getEvent(id));
+        model.addAttribute("now", Instant.now());
+        model.addAttribute("layoutsEnabled", true);
         model.addAttribute("statuses", STATUSES);
         return "events/view";
     }
@@ -104,7 +109,11 @@ public class EventController {
         form.setStartAt(toLocal(event.startAt()));
         form.setEndAt(toLocal(event.endAt()));
         form.setOrganizerId(event.organizer() != null ? event.organizer().id() : null);
+        form.setMaxTicketsPerBooking(event.maxTicketsPerBooking());
+        form.setSeatMap3d(event.seatMap3d());
         form.setHallId(event.hall() != null ? event.hall().id() : null);
+        form.setLayoutId(event.layoutId());
+        setLayoutContext(model, event);
         model.addAttribute("event", form);
         model.addAttribute("id", id);
         addFormOptions(model);
@@ -113,9 +122,19 @@ public class EventController {
 
     @PostMapping("/{id}")
     public String update(@PathVariable Long id, @Valid @ModelAttribute("event") EventForm form,
-                         BindingResult binding, Model model, RedirectAttributes ra) {
-        if (binding.hasErrors()) {
+                         BindingResult binding, @RequestParam(required = false) String layoutConfirmation,
+                         Model model, RedirectAttributes ra) {
+        EventResponse saved = client.getEvent(id);
+        boolean switching = !Objects.equals(form.getHallId(), saved.hall().id())
+                || (form.getLayoutId() != null && !Objects.equals(form.getLayoutId(), saved.effectiveLayoutId()));
+        if (binding.hasErrors() || (switching && (layoutBlock(saved) != null
+                || !confirmationKey(saved, form).equals(layoutConfirmation)))) {
             model.addAttribute("id", id);
+            setLayoutContext(model, saved);
+            if (!binding.hasErrors()) {
+                model.addAttribute("error", layoutBlock(saved) != null ? layoutBlock(saved) :
+                        "Review the current layout and prices, then confirm the switch before saving.");
+            }
             addFormOptions(model);
             return "events/form";
         }
@@ -123,11 +142,14 @@ public class EventController {
             client.updateEvent(id, toCreateRequest(form));
         } catch (TicketingApiException ex) {
             model.addAttribute("id", id);
+            setLayoutContext(model, client.getEvent(id));
             addFormOptions(model);
             model.addAttribute("error", ex.getMessage());
             return "events/form";
         }
-        ra.addFlashAttribute("success", "Event updated.");
+        ra.addFlashAttribute("success", switching
+                ? "Layout changed. Set section prices and review table sales before publishing."
+                : "Event updated.");
         return "redirect:/events/" + id;
     }
 
@@ -145,7 +167,8 @@ public class EventController {
     @GetMapping("/{id}/pricing")
     public String pricingForm(@PathVariable Long id, Model model) {
         EventResponse event = client.getEvent(id);
-        HallResponse hall = client.getHall(event.hall().id());
+        HallResponse hall = client.getHall(event.effectiveLayoutId());
+        model.addAttribute("layoutsEnabled", true);
         model.addAttribute("event", event);
         model.addAttribute("hall", hall);
         model.addAttribute("pricing", toPricingForm(event, hall));
@@ -156,7 +179,8 @@ public class EventController {
     public String setPricing(@PathVariable Long id, @ModelAttribute("pricing") PricingForm form,
                              Model model, RedirectAttributes ra) {
         EventResponse event = client.getEvent(id);
-        HallResponse hall = client.getHall(event.hall().id());
+        HallResponse hall = client.getHall(event.effectiveLayoutId());
+        model.addAttribute("layoutsEnabled", true);
         List<PricingItem> items = new ArrayList<>();
 
         if (hall.sections() != null) {
@@ -190,6 +214,10 @@ public class EventController {
         if (file == null || file.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Choose an image first."));
         }
+        // The servlet accepts larger hall videos. Keep photos at the image API's 10 MiB limit.
+        if (file.getSize() > 10L * 1024 * 1024) {
+            return ResponseEntity.status(413).body(Map.of("error", "Choose an image up to 10 MB."));
+        }
         try {
             Map<String, String> body = client.uploadImage(file.getBytes(),
                     file.getOriginalFilename() == null ? "upload" : file.getOriginalFilename(),
@@ -216,6 +244,38 @@ public class EventController {
     private void addFormOptions(Model model) {
         model.addAttribute("organizers", client.listOrganizers());
         model.addAttribute("halls", client.listHalls());
+        model.addAttribute("layoutsEnabled", true);
+    }
+
+    private static String layoutBlock(EventResponse event) {
+        if (!"DRAFT".equals(event.status())) return "Only drafts can switch halls or layouts.";
+        return event.layoutEdit() == null ? null : event.layoutEdit().blockReason();
+    }
+
+    private static int priceCount(EventResponse event) {
+        return event.pricing() == null ? 0 : event.pricing().size();
+    }
+
+    private static int overrideCount(EventResponse event) {
+        return event.layoutEdit() == null ? 0 : event.layoutEdit().tableOverrides();
+    }
+
+    // A confirmation for another layout or an old price count must not clear the current prices.
+    private static String confirmationKey(EventResponse saved, EventForm form) {
+        return saved.effectiveLayoutId() + ":" + priceCount(saved) + ":" + overrideCount(saved) + ":"
+                + form.getHallId() + ":" + Objects.toString(form.getLayoutId(), "");
+    }
+
+    private void setLayoutContext(Model model, EventResponse event) {
+        model.addAttribute("savedHallId", event.hall() != null ? event.hall().id() : null);
+        model.addAttribute("savedHallName", event.hall() != null ? event.hall().name() : null);
+        model.addAttribute("savedLayoutId", event.effectiveLayoutId());
+        model.addAttribute("savedLayoutName", event.layoutName());
+        model.addAttribute("layoutLocked", layoutBlock(event) != null);
+        model.addAttribute("layoutBlock", layoutBlock(event));
+        model.addAttribute("priceCount", priceCount(event));
+        model.addAttribute("overrideCount", overrideCount(event));
+        model.addAttribute("importedTickets", event.layoutEdit() != null && event.layoutEdit().importedTickets());
     }
 
     private CreateEventRequest toCreateRequest(EventForm form) {
@@ -224,7 +284,8 @@ public class EventController {
                 form.getImageUrl(), form.getTagline(), form.isFeatured(),
                 parseTags(form.getTags()),
                 toInstant(form.getStartAt()), toInstant(form.getEndAt()),
-                form.getOrganizerId(), form.getHallId(), null);
+                form.getOrganizerId(), form.getHallId(), null, form.getMaxTicketsPerBooking(), form.isSeatMap3d(),
+                form.getLayoutId());
     }
 
     /** Operator types "music, outdoor, family"; the API takes a set, deduped and trimmed. */

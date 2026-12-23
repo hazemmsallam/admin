@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/common :: head('Bookings and payments')}"></head>
+<body>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container booking-monitor booking-report"
+      th:with="filtered=${eventId != null or bookingId != null or !bookingStatus.isEmpty() or !paymentStatus.isEmpty()}">
+    <link rel="stylesheet" th:href="@{/css/booking-report.css(v=1)}"/>
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Sales report</div>
+            <h1>Bookings &amp; payments</h1>
+        </div>
+        <div class="head-actions">
+            <a class="btn" th:href="@{/bookings/live(eventId=${eventId})}">Live occupancy</a>
+            <a class="btn secondary" th:href="@{/bookings/activity(eventId=${eventId},bookingId=${bookingId})}">Activity log</a>
+            <a class="btn activity-refresh" th:href="@{/bookings(eventId=${eventId},bookingId=${bookingId},bookingStatus=${bookingStatus},paymentStatus=${paymentStatus},page=${page})}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+                Refresh
+            </a>
+        </div>
+    </div>
+    <div th:replace="~{fragments/common :: flash}"></div>
+    <form class="op-filters" th:action="@{/bookings}" method="get">
+        <label>Event
+            <select name="eventId">
+                <option value="">All events</option>
+                <option th:each="event : ${events}" th:value="${event.id()}" th:selected="${event.id() == eventId}"
+                        translate="no" th:text="${event.name() + ' · #' + event.id()}"></option>
+            </select>
+        </label>
+        <label>Booking number
+            <input name="bookingId" type="number" min="1" placeholder="Any booking" th:value="${bookingId}"/>
+        </label>
+        <label>Booking status
+            <select name="bookingStatus">
+                <option value="">All statuses</option>
+                <option th:each="item : ${bookings}" th:value="${item.key}" th:selected="${item.key == bookingStatus}" th:text="${item.value}"></option>
+            </select>
+        </label>
+        <label>Payment status
+            <select name="paymentStatus">
+                <option value="">All payments</option>
+                <option th:each="item : ${payments}" th:value="${item.key}" th:selected="${item.key == paymentStatus}" th:text="${item.value}"></option>
+            </select>
+        </label>
+        <div>
+            <button class="btn" type="submit">Apply filters</button>
+            <a th:href="@{/bookings}">Reset</a>
+        </div>
+    </form>
+    <div th:if="${report != null}">
+        <div class="report-heading">
+            <span th:text="${filtered ? 'Filtered totals' : 'All bookings'}"></span>
+            <time th:datetime="${report.asOf()}" th:text="${'Updated ' + report.updated() + ' UTC'}"></time>
+        </div>
+        <section class="sales-summary" aria-label="Totals for all matching bookings">
+            <div>
+                <span>Bookings</span>
+                <strong th:text="${#numbers.formatInteger(report.total(),1,'COMMA')}"></strong>
+                <svg aria-hidden="true" viewBox="0 0 116 92">
+                    <defs>
+                        <linearGradient id="stock-ticket" x2=".8" y2="1"><stop stop-color="#ffca87"/><stop offset=".55" stop-color="#ff7d8c"/><stop offset="1" stop-color="#de50cd"/></linearGradient>
+                    </defs>
+                    <g transform="rotate(-18 58 46)">
+                        <path fill="#8a5be8" stroke="#c198ff" transform="rotate(-14 42 72)" d="M16 28h80v14a7 7 0 0 0 0 14v14H16V56a7 7 0 0 0 0-14Z"/>
+                        <path fill="url(#stock-ticket)" stroke="#ffd0b9" d="M16 28h80v14a7 7 0 0 0 0 14v14H16V56a7 7 0 0 0 0-14Z"/>
+                        <path stroke="#6f2757" stroke-width="1.8" stroke-dasharray="3 3" d="M67 29v40"/>
+                        <path fill="none" stroke="#532046" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M32 48l7 7 13-14"/>
+                        <path stroke="#532046" stroke-width="2" d="M76 39v20m4-20v20m4-20v20"/>
+                    </g>
+                </svg>
+            </div>
+            <div><span>Ticket quantity</span><strong th:text="${#numbers.formatInteger(report.quantity(),1,'COMMA')}"></strong></div>
+            <div><span>Confirmed tickets</span><strong th:text="${#numbers.formatInteger(report.confirmedQuantity(),1,'COMMA')}"></strong></div>
+            <div><span>Successful payments</span><strong><span th:text="${#numbers.formatDecimal(report.paidAmount(),1,'COMMA',2,'POINT')}"></span> <small>JOD</small></strong></div>
+        </section>
+        <section class="sale-groups" aria-label="Bookings and ticket quantity by status">
+            <a th:each="group : ${groups}" th:data-state="${group.status()}"
+               th:attr="aria-current=${bookingStatus == group.status() ? 'true' : null}"
+               th:href="@{/bookings(eventId=${eventId},bookingId=${bookingId},bookingStatus=${bookingStatus == group.status() ? '' : group.status()},paymentStatus=${paymentStatus})}">
+                <span th:text="${bookings.get(group.status()) ?: group.status()}"></span>
+                <div>
+                    <b th:text="${group.bookings()}"></b>
+                    <span th:text="${group.bookings() == 1 ? 'booking' : 'bookings'}"></span>
+                    <i>·</i>
+                    <b th:text="${group.quantity()}"></b>
+                    <span th:text="${group.quantity() == 1 ? 'ticket' : 'tickets'}"></span>
+                </div>
+            </a>
+        </section>
+
+        <section class="sales-list">
+            <div class="op-title">
+                <h2 th:text="${bookingId == null ? 'Booking records' : 'Booking #' + bookingId}"></h2>
+                <span>Newest first · UTC · JOD</span>
+            </div>
+            <div class="sales-scroll" th:unless="${report.rows().isEmpty()}">
+                <table aria-label="Current bookings and latest payments">
+                    <thead><tr><th>Booking</th><th>Event</th><th>Status</th><th>Qty</th><th>Total</th><th>Latest payment</th><th>Issued</th><th>History</th></tr></thead>
+                    <tbody th:each="row : ${report.rows()}">
+                        <tr>
+                            <td data-label="Booking">
+                                <a th:href="@{/bookings(bookingId=${row.bookingId()})}" th:text="${'#' + row.bookingId()}"></a>
+                                <time th:datetime="${row.createdAt()}" th:text="${row.created()}"></time>
+                                <a th:if="${row.bookingStatus() == 'CONFIRMED' or row.bookingStatus() == 'PENDING_PAYMENT'}"
+                                   th:href="@{/bookings/live(eventId=${row.eventId()},bookingId=${row.bookingId()})}">Locate in hall</a>
+                            </td>
+                            <td data-label="Event"><a translate="no" th:href="@{/events/{id}(id=${row.eventId()})}" th:text="${row.eventName()}"></a></td>
+                            <td data-label="Booking status">
+                                <span class="sale-pill" th:data-state="${row.bookingStatus()}" th:text="${bookings.get(row.bookingStatus()) ?: row.bookingStatus()}"></span>
+                                <time th:if="${row.confirmedAt() != null}" th:datetime="${row.confirmedAt()}" th:text="${row.confirmed()}"></time>
+                                <time th:if="${row.expiresAt() != null and (row.bookingStatus() == 'PENDING_PAYMENT' or row.bookingStatus() == 'EXPIRED')}"
+                                      th:datetime="${row.expiresAt()}" th:text="${(row.bookingStatus() == 'EXPIRED' ? 'Expired ' : 'Expires ') + row.expires()}"></time>
+                            </td>
+                            <td data-label="Qty"><b th:text="${row.quantity()}"></b></td>
+                            <td data-label="Total" th:text="${#numbers.formatDecimal(row.totalAmount(),1,'COMMA',2,'POINT')}"></td>
+                            <td data-label="Latest payment">
+                                <span class="sale-pill" th:data-state="${row.paymentStatus()}" th:text="${payments.get(row.paymentStatus()) ?: row.paymentStatus()}"></span>
+                                <small th:if="${row.paymentAmount() != null}" th:text="${#numbers.formatDecimal(row.paymentAmount(),1,'COMMA',2,'POINT') + (row.attempt() != null ? ' · Attempt ' + row.attempt() : '')}"></small>
+                                <small th:if="${row.paymentAmount() == null and row.attempt() != null}" th:text="${'Attempt ' + row.attempt()}"></small>
+                            </td>
+                            <td data-label="Issued" th:text="${row.issued()}"></td>
+                            <td data-label="History"><a th:href="@{/bookings/activity(bookingId=${row.bookingId()})}" th:aria-label="${'Activity for booking ' + row.bookingId()}">Activity ↗</a></td>
+                        </tr>
+                        <tr th:if="${!#strings.isEmpty(row.issue())}"><td colspan="8" class="sale-issue"><strong>Check booking</strong> <span th:text="${row.issue()}"></span></td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="op-empty" th:if="${report.rows().isEmpty()}">
+                <h3 th:text="${report.total() > 0 ? 'Page unavailable' : (filtered ? 'No matching bookings' : 'No bookings yet')}"></h3>
+                <a th:if="${filtered}" th:href="@{/bookings}">Show all bookings</a>
+            </div>
+            <nav class="sales-pages" aria-label="Booking pages" th:if="${report.total() > 0}">
+                <span th:unless="${report.rows().isEmpty()}" th:text="${report.first() + '–' + report.last() + ' of ' + report.total()}"></span>
+                <a class="btn secondary small" th:if="${report.page() > 0}" th:href="@{/bookings(eventId=${eventId},bookingId=${bookingId},bookingStatus=${bookingStatus},paymentStatus=${paymentStatus},page=${report.rows().isEmpty() ? 0 : report.page()-1})}"
+                   th:text="${report.rows().isEmpty() ? 'First page' : 'Previous'}"></a>
+                <b th:unless="${report.rows().isEmpty()}" th:text="${'Page ' + (report.page()+1) + ' of ' + report.pages()}"></b>
+                <a class="btn secondary small" th:if="${report.page()+1 < report.pages()}" th:href="@{/bookings(eventId=${eventId},bookingId=${bookingId},bookingStatus=${bookingStatus},paymentStatus=${paymentStatus},page=${report.page()+1})}">Next</a>
+            </nav>
+        </section>
+        <p class="op-note">Quantities include all matching bookings. Paid totals include successful simulated payments only. The activity log shows recent operations, including failed attempts.</p>
+    </div>
+</main>
+</body>
+</html>

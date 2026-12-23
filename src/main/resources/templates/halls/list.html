@@ -1,39 +1,45 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/common :: head('Halls')}"></head>
 <body>
 <header th:replace="~{fragments/common :: topbar}"></header>
 <main class="container">
     <div th:replace="~{fragments/common :: flash}"></div>
     <div class="page-head">
-        <h1>Halls</h1>
-        <a th:href="@{/halls/new}" class="btn">New hall</a>
+        <div><div class="eyebrow">Management</div><h1>Halls</h1></div>
+        <a th:href="@{/halls/new}" class="btn"><svg class="glyph g-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New hall</a>
     </div>
-
-    <table>
-        <thead>
-        <tr><th>Name</th><th>Address</th><th>Capacity</th><th>Type</th><th></th></tr>
-        </thead>
-        <tbody>
-        <tr th:each="h : ${halls}">
-            <td><a th:href="@{/halls/{id}(id=${h.id()})}" th:text="${h.name()}">Name</a></td>
-            <td th:text="${h.address()}">address</td>
-            <td th:text="${h.capacity()}">0</td>
-            <td th:text="${h.seated()} ? 'Seated' : 'General admission'">type</td>
-            <td class="actions">
-                <a th:href="@{/halls/{id}(id=${h.id()})}" class="btn secondary small">View</a>
-                <a th:href="@{/halls/{id}/edit(id=${h.id()})}" class="btn secondary small">Edit</a>
-                <form class="inline" th:action="@{/halls/{id}/delete(id=${h.id()})}" method="post"
-                      onsubmit="return confirm('Delete this hall?');">
+    <div class="collection-bar">
+        <input class="filter-input" type="search" id="hall-search" aria-label="Search halls" placeholder="Search by hall name or address"/>
+        <select id="hall-kind" aria-label="Hall type">
+            <option value="">All halls</option>
+            <option value="seated">With venue map</option>
+            <option value="open">Capacity only</option>
+        </select>
+        <span id="result-count" class="muted" role="status"></span>
+    </div>
+    <section class="hall-grid">
+        <article class="hall-tile" th:each="h : ${halls}" th:data-kind="${h.seated() ? 'seated' : 'open'}"
+                 th:with="viewId=${layoutsEnabled == true ? (h.defaultLayoutId() ?: h.id()) : h.id()}">
+            <a class="hall-visual" th:classappend="${h.seated() ? 'seated' : 'open'}"
+               th:href="@{/halls/{id}(id=${viewId})}" th:aria-label="${h.name()}" translate="no"></a>
+            <div class="event-info">
+                <span class="eyebrow" th:text="${h.seated() ? 'With venue map' : 'Capacity only'}"></span>
+                <h2><a th:href="@{/halls/{id}(id=${viewId})}" th:text="${h.name()}" translate="no"></a></h2>
+                <p class="location"><svg class="glyph g-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span th:attr="translate=${#strings.isEmpty(h.address()) ? 'yes' : 'no'}" th:text="${h.address() ?: 'No address'}"></span></p>
+                <div class="capacity"><svg class="glyph g-people" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a5 5 0 0 0-5-5H8a5 5 0 0 0-5 5v2M13.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM17 4a3.5 3.5 0 0 1 0 7m1 4q4 1 4 6"/></svg><span th:text="${h.capacity()}"></span> capacity</div>
+            </div>
+            <footer style="flex-wrap:wrap">
+                <a class="btn small" th:href="@{/halls/{id}(id=${viewId})}" th:text="${h.seated() ? 'Layouts' : 'View hall'}"></a>
+                <a th:href="@{/halls/{id}(id=${viewId})} + '#hallVideo'">Video</a>
+                <a th:href="@{/halls/{id}/edit(id=${h.id()})}">Edit</a>
+                <form class="inline" th:action="@{/halls/{id}/delete(id=${h.id()})}" method="post" onsubmit="return confirm(window.AdminLanguage?.t('Delete this hall?') || 'Delete this hall?');">
                     <button type="submit" class="btn danger small">Delete</button>
                 </form>
-            </td>
-        </tr>
-        <tr th:if="${#lists.isEmpty(halls)}">
-            <td colspan="5" class="muted">No halls yet.</td>
-        </tr>
-        </tbody>
-    </table>
+            </footer>
+        </article>
+    </section>
+    <div class="card" id="no-halls" hidden>No matching halls.</div>
 </main>
 </body>
 </html>

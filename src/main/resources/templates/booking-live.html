@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/common :: head('Live bookings')}"></head>
+<body>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container booking-monitor live" id="live-bookings"
+      th:data-api="@{/bookings/live/events}" th:data-report="@{/bookings}">
+    <link rel="stylesheet" th:href="@{/css/booking-live.css(v=2)}"/>
+    <div class="page-head">
+        <div><div class="eyebrow">Operations</div><h1>Live bookings</h1></div>
+        <div class="head-actions">
+            <a id="live-report" class="btn secondary" th:href="@{/bookings}">Booking report</a>
+            <button type="button" id="live-refresh" class="btn activity-refresh">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg> Refresh
+            </button>
+        </div>
+    </div>
+    <div class="live-heading">
+        <h2>Current events <span id="event-count"></span></h2>
+        <span id="live-updated"></span>
+    </div>
+    <nav id="current-events" aria-label="Current events"></nav>
+    <div id="live-message" role="status">Loading events…</div>
+    <noscript>Enable JavaScript to see live availability.</noscript>
+    <div id="live-content" hidden>
+        <section class="live-summary" aria-label="Current inventory">
+            <div><span>Capacity</span><strong id="live-capacity"></strong></div>
+            <div data-stock="booked"><span>Sold</span><strong id="live-sold"></strong></div>
+            <div data-stock="reserved"><span>On hold</span><strong id="live-held"></strong></div>
+            <div data-stock="available"><span>Available</span><strong id="live-free"></strong></div>
+            <div data-stock="missing"><span>Missing ticket</span><strong id="live-missing"></strong></div>
+        </section>
+        <div class="live-columns">
+            <section class="live-panel">
+                <div class="live-heading">
+                    <div><h2 id="hall-name" translate="no"></h2><span id="map-caption"></span></div>
+                    <div class="live-zoom">
+                        <button type="button" data-scale="0.66" aria-label="Zoom out">−</button>
+                        <button type="button" data-scale="0" aria-label="Fit hall">Fit</button>
+                        <button type="button" data-scale="1.5" aria-label="Zoom in">+</button>
+                    </div>
+                </div>
+                <div id="hall-frame">
+                    <svg id="hall-occupancy" role="img" aria-label="Hall occupancy by seat, table and section"></svg>
+                    <p id="no-geometry" hidden></p>
+                </div>
+                <div id="live-focus" role="status"></div>
+            </section>
+            <section class="live-panel live-list">
+                <div class="live-heading">
+                    <h2>Active bookings <span id="booking-count"></span></h2>
+                    <button type="button" id="clear-focus">Clear</button>
+                </div>
+                <input type="search" class="filter-input" id="live-search" placeholder="Seat, table, row, section or #booking"
+                       aria-label="Search for a seat, table, row, section or booking number"/>
+                <div id="booking-filters" role="group" aria-label="Filter active bookings">
+                    <button type="button" data-filter="" aria-pressed="true">All</button>
+                    <button type="button" data-filter="CONFIRMED" aria-pressed="false">Confirmed</button>
+                    <button type="button" data-filter="PENDING_PAYMENT" aria-pressed="false">On hold</button>
+                </div>
+                <div id="active-bookings"></div>
+            </section>
+        </div>
+        <section class="live-panel live-breakdown">
+            <div class="live-heading"><h2>Inventory by section</h2><span>General admission is counted by quantity.</span></div>
+            <div class="live-scroll">
+                <table>
+                    <thead><tr><th>Section</th><th>Type</th><th>Capacity</th><th>Sold</th><th>On hold</th><th>Available</th><th>Missing ticket</th></tr></thead>
+                    <tbody id="live-sections"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+    <script defer th:src="@{/js/booking-live.js(v=3)}"></script>
+</main>
+</body>
+</html>

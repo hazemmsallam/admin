@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/common :: head('Table sales')}"></head>
+<body>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container">
+    <div class="page-head">
+        <div>
+            <a class="eyebrow" th:href="@{/events/{id}(id=${event.id()})}" translate="no" th:text="${event.name()}">Event</a>
+            <h1>Table sales</h1>
+        </div>
+        <div>
+            <a class="btn secondary" th:href="@{/events/{id}/pricing(id=${event.id()})}">Section prices</a>
+            <a class="btn secondary" th:href="@{/events/{id}/ticket-inventory(id=${event.id()})}">Ticket inventory</a>
+            <a class="btn secondary" th:href="@{/events/{id}(id=${event.id()})}">Back to event</a>
+        </div>
+    </div>
+    <div th:replace="~{fragments/common :: flash}"></div>
+    <div class="card" th:if="${groups != null and groups.isEmpty()}">
+        <h2>No tables set up for sales</h2>
+        <p>Open the hall in Editor V2. Select a table, choose “Set up table sales” and save the layout.
+            Existing table drawings keep their original seat sales until you set them up.</p>
+        <a th:if="${event.hall() != null}" class="btn secondary"
+           th:href="@{/halls/{id}(id=${layoutsEnabled == true ? event.effectiveLayoutId() : event.hall().id()})}">Open layout</a>
+    </div>
+    <form id="table-sales" th:if="${groups != null and !groups.isEmpty()}" th:action="@{/events/{id}/tables(id=${event.id()})}" method="post">
+        <p class="muted" th:if="${editable}">Select “Override” to change a table for this event only.
+            Clear it and save to restore the hall settings. Leave the whole-table price blank to follow the section price.</p>
+        <p class="muted" th:unless="${editable}">Table settings are editable on draft events before the first ticket import.</p>
+        <p>Whole tables cost one table price. Service fees apply per issued ticket.
+            All guests count towards the booking limit <span th:if="${event.maxTicketsPerBooking() != null}"
+            th:text="|of ${event.maxTicketsPerBooking()}|"></span>.</p>
+        <section class="card" th:each="group : ${groups}">
+            <div class="page-head">
+                <h2 data-section-caption translate="no" th:data-section-id="${group.key}" th:text="${group.value[0].sectionName()}"></h2>
+                <span class="muted" th:text="${prices[group.key] != null ? 'Section price · ' + prices[group.key] : 'Price not set'}"></span>
+            </div>
+            <div class="catalog" style="overflow-x:auto">
+                <table class="table">
+                    <thead><tr><th>Table</th><th>Guests</th><th>Override</th><th>Sell as</th><th>Issue</th><th>Whole-table price</th></tr></thead>
+                    <tbody>
+                    <tr th:each="offer : ${group.value}" th:data-table-id="${offer.tableId()}"
+                        th:with="seated=${offer.seatIds() != null and !offer.seatIds().isEmpty()},whole=${offer.sellingMode() == 'WHOLE_TABLE'}">
+                        <td><strong translate="no" th:text="${offer.label()}"></strong><br/><small th:unless="${seated}">No chairs</small></td>
+                        <td th:text="${offer.guestCapacity()}"></td>
+                        <td><input data-override type="checkbox" th:checked="${offer.overridden()}" th:disabled="${!editable}"
+                                   th:aria-label="|Override table ${offer.label()}|"/></td>
+                        <td><select data-selling th:disabled="${!editable or !seated or !offer.overridden()}" th:aria-label="|Sell table ${offer.label()} as|">
+                            <option value="WHOLE_TABLE" th:selected="${whole}">Whole table</option>
+                            <option value="INDIVIDUAL_SEATS" th:if="${seated}" th:selected="${!whole}">Individual seats</option>
+                        </select></td>
+                        <td><select data-ticket th:disabled="${!editable or !seated or !whole or !offer.overridden()}" th:aria-label="|Tickets for table ${offer.label()}|">
+                            <option value="PER_TABLE" th:selected="${offer.ticketMode() == 'PER_TABLE'}">One per table</option>
+                            <option value="PER_SEAT" th:if="${seated}" th:selected="${offer.ticketMode() == 'PER_SEAT'}">One per seat</option>
+                        </select></td>
+                        <td><input data-price type="number" min="0" step="0.01" style="width:135px"
+                                   th:disabled="${!editable or !whole or !offer.overridden()}" th:value="${offer.priceOverride()}"
+                                   th:placeholder="${whole ? (prices[group.key] ?: 'Section price') : '—'}"
+                                   th:data-default="${prices[group.key] ?: 'Section price'}" th:aria-label="|Price for table ${offer.label()}|"/></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <div th:if="${editable}">
+            <p id="table-message" role="status" aria-live="polite"></p>
+            <button type="submit" class="btn" disabled>Save table settings</button>
+            <noscript>Enable JavaScript to change table settings.</noscript>
+        </div>
+    </form>
+    <script defer th:if="${editable}" th:src="@{/js/table-sales.js(v=1)}"></script>
+</main>
+</body>
+</html>
