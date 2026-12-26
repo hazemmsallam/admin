@@ -11,7 +11,7 @@
     </div>
     <div class="collection-bar">
         <input class="filter-input" type="search" id="hall-search" aria-label="Search halls" placeholder="Search by hall name or address"/>
-        <select id="hall-kind" aria-label="Hall type">
+        <select id="hall-kind" aria-label="Seating and capacity">
             <option value="">All halls</option>
             <option value="seated">With venue map</option>
             <option value="open">Capacity only</option>
@@ -24,6 +24,9 @@
             <a class="hall-visual" th:classappend="${h.seated() ? 'seated' : 'open'}"
                th:href="@{/halls/{id}(id=${viewId})}" th:aria-label="${h.name()}" translate="no"></a>
             <div class="event-info">
+                <span class="eyebrow" th:if="${hallTypesEnabled == true}">
+                    <span th:text="${h.hallType() == 'STADIUM' ? 'Stadium' : (h.hallType() == 'AMPHITHEATER' ? 'Amphitheatre' : 'Regular hall')}"></span> ·
+                </span>
                 <span class="eyebrow" th:text="${h.seated() ? 'With venue map' : 'Capacity only'}"></span>
                 <h2><a th:href="@{/halls/{id}(id=${viewId})}" th:text="${h.name()}" translate="no"></a></h2>
                 <p class="location"><svg class="glyph g-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span th:attr="translate=${#strings.isEmpty(h.address()) ? 'yes' : 'no'}" th:text="${h.address() ?: 'No address'}"></span></p>
@@ -33,9 +36,10 @@
                 <a class="btn small" th:href="@{/halls/{id}(id=${viewId})}" th:text="${h.seated() ? 'Layouts' : 'View hall'}"></a>
                 <a th:href="@{/halls/{id}(id=${viewId})} + '#hallVideo'">Video</a>
                 <a th:href="@{/halls/{id}/edit(id=${h.id()})}">Edit</a>
-                <form class="inline" th:action="@{/halls/{id}/delete(id=${h.id()})}" method="post" onsubmit="return confirm(window.AdminLanguage?.t('Delete this hall?') || 'Delete this hall?');">
-                    <button type="submit" class="btn danger small">Delete</button>
-                </form>
+                <form class="inline" th:action="@{/halls/{id}/delete(id=${h.id()})}" th:data-name="${h.name()}" method="post"
+                  onsubmit="return confirm(this.dataset.name + '\n' + (window.AdminLanguage?.t('Permanently delete this hall and all its layouts? This cannot be undone.') || 'Permanently delete this hall and all its layouts? This cannot be undone.'));">
+                <button type="submit" class="btn danger small">Delete hall</button>
+            </form>
             </footer>
         </article>
     </section>

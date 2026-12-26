@@ -12,6 +12,7 @@
             <a class="btn secondary" th:if="${event.status() == 'PUBLISHED' or event.status() == 'SOLD_OUT'}" th:href="@{/bookings/live(eventId=${event.id()})}">Live occupancy</a>
             <a class="btn secondary" th:if="${event.hall() != null and event.hall().seated()}" th:href="@{/events/{id}/appearance(id=${event.id()})}">Appearance</a>
             <a class="btn secondary" th:href="@{/events/{id}/tables(id=${event.id()})}">Table sales</a>
+            <a class="btn secondary" th:if="${event.hall() != null and event.hall().seated()}" th:href="@{/events/{id}/seat-blocks(id=${event.id()})}">Seat availability · إتاحة المقاعد</a>
             <a class="btn secondary" th:href="@{/events/{id}/ticket-inventory(id=${event.id()})}">Ticket inventory</a>
             <a th:href="@{/events/{id}/edit(id=${event.id()})}" class="btn secondary">Edit</a>
             <a th:href="@{/events/{id}/pricing(id=${event.id()})}" class="btn secondary">Pricing</a>

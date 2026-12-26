@@ -12,7 +12,7 @@
     <div th:if="${error}" class="alert error" th:text="${error}"></div>
 
     <div class="card">
-        <p class="muted">This form edits the hall's name and address. To rearrange seats visually, open the hall and use the seat-layout editor.</p>
+        <p class="muted">Editing the hall details keeps existing layouts and bookings unchanged.</p>
         <form th:object="${hall}" method="post" th:action="@{/halls/{id}(id=${id})}">
             <div class="field">
                 <label for="name">Name</label>
@@ -23,6 +23,7 @@
                 <label for="address">Address</label>
                 <input type="text" id="address" th:field="*{address}"/>
             </div>
+            <div th:replace="~{halls/form :: hallTypeChooser}"></div>
             <button type="submit" class="btn">Save</button>
         </form>
     </div>

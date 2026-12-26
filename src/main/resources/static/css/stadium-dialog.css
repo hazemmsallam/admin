@@ -1,0 +1,148 @@
+/* The stadium builder in Venue Studio. Logical sides keep it right in both directions. */
+#stadiumDialog{
+    padding:0;
+    width:min(1480px,97vw);
+    height:min(900px,96dvh);
+    max-width:none;
+    max-height:none;
+    overflow:hidden;
+    background:white;
+    color:#20283a;
+    border:1px solid var(--line);
+    box-shadow:0 28px 90px #16113438;
+    font-variant-numeric:tabular-nums;
+}
+#stadiumDialog::backdrop{background:#20233a70;backdrop-filter:blur(4px)}
+#stadiumDialog [hidden]{display:none!important}
+#stadiumDialog form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+#stadiumDialog h2{font-size:20px;letter-spacing:-.4px;margin:0;margin-inline-end:auto;outline:none}
+#stadiumDialog p{margin:0;color:#636d86;line-height:1.5}
+#stadiumDialog label{margin:0;flex:none}
+#stadiumDialog input{margin:0}
+#stadiumDialog :is(input,button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#stadiumDialog button svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#stadiumDialog button:disabled{opacity:.42}
+#stadiumDialog button:disabled:hover{color:inherit;background:inherit}
+#stadiumDialog .primary:not(:disabled):hover{background:#5032c9;color:white}
+
+.std-head,.std-actions{display:flex;align-items:center;gap:6px}
+.std-head{padding:11px 24px;padding-inline-end:16px;border-bottom:1px solid var(--line)}
+.std-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,29%,410px);min-height:0}
+
+/* The model, with the choices of the selected block under it */
+.std-stage{
+    display:grid;
+    grid-template-rows:auto minmax(0,1fr) auto;
+    gap:10px;
+    min-width:0;
+    min-height:0;
+    padding:14px 18px;
+    border-inline-end:1px solid var(--line);
+    background:#f8f8fd;
+}
+.std-summary{display:grid;grid-template-columns:repeat(4,1fr);background:white;border:1px solid var(--line);border-radius:11px;color:#59627b;font-size:12px;font-weight:500;padding:8px 0;text-align:center}
+.std-summary div+div{border-inline-start:1px solid var(--line)}
+.std-summary b{display:block;margin-top:1px;color:#25283a;font-size:21px;line-height:1.15;letter-spacing:-.5px}
+.std-summary div:first-child b{color:#573aca}
+.std-view{display:grid;grid-template-rows:auto minmax(0,1fr);gap:7px;min-height:0;min-width:0}
+.std-tabs,.std-camera{display:flex;align-items:center;gap:3px;min-width:0}
+.std-tabs{background:white;border-radius:9px;padding:4px;border:1px solid var(--line)}
+.std-camera{flex:1;justify-content:flex-end}
+#stadiumDialog .std-tabs button{font-size:12.5px;padding:6px 11px;white-space:nowrap}
+#stadiumDialog .std-tabs [aria-pressed=true]{background:var(--accent);color:white}
+.std-scene{position:relative;min-height:0;min-width:0;overflow:hidden;border-radius:12px;background:linear-gradient(#dfe7f0,#f2f1ec);color:#54596b;direction:ltr}
+.std-scene>[data-host]{position:absolute;inset:0}
+.std-scene canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.std-scene canvas:active{cursor:grabbing}
+#stadiumDialog .std-scene p{position:absolute;pointer-events:none;font-size:13px}
+#stadiumDialog .std-wait{inset:0;display:grid;place-items:center;text-align:center;padding:20px}
+#stadiumDialog .std-hover{inset:auto auto 10px 10px;background:#ffffffee;border-radius:9px;padding:6px 11px;color:#4b5269;box-shadow:0 2px 9px #1d213a1f}
+:is(.std-hover,.std-name)>*+*{margin-inline-start:.38em}
+:is(.std-hover,.std-name) strong{color:var(--accent);font-size:1.12em}
+html[dir=rtl] .std-hover{direction:rtl}
+/* The buttons that the finished stadium draws over its own picture */
+#stadiumDialog .std-scene button{z-index:2}
+
+.std-block{display:grid;gap:8px;background:white;border:1px solid var(--line);border-radius:12px;padding:9px 11px}
+.std-chosen{display:flex;align-items:center;gap:3px;min-width:0}
+#stadiumDialog .std-chosen>button{padding:5px}
+html[dir=rtl] .std-chosen>button svg{transform:scaleX(-1)}
+#stadiumDialog .std-name{min-width:0;color:#33374d;font-size:13.5px;font-weight:600;padding-inline:3px}
+.std-name b{margin-inline-start:.7em}
+.std-idle .std-name{font-weight:500;color:#636d86}
+.std-chosen .std-choice{margin-inline-start:auto}
+.std-choice{display:flex;gap:3px;padding:3px;border-radius:9px;background:#f0f1f7}
+#stadiumDialog .std-choice button{flex:1;padding:5px 10px;font-size:12px;font-weight:600;color:#525c72;white-space:nowrap;gap:6px}
+#stadiumDialog .std-choice [aria-pressed=true]{background:white;color:#5032c9;box-shadow:0 1px 4px #20173d22}
+.std-kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#stadiumDialog :is(.std-kinds,.std-shapes,.std-sides) button{border:1px solid #d9deea;font-size:12.5px;line-height:1.3;padding:7px 6px;color:#343e58}
+#stadiumDialog :is(.std-kinds,.std-shapes,.std-sides) [aria-pressed=true]{border-color:var(--accent);background:#f1edff;color:#4a2ec0;box-shadow:inset 0 0 0 1px var(--accent)}
+.std-forms{display:flex;gap:8px;flex-wrap:wrap}
+.std-forms .std-choice{flex:1 1 auto}
+#stadiumDialog .std-forms svg{width:20px;height:16px;stroke-width:1.5}
+#stadiumDialog .std-cuts [aria-pressed=true] svg{fill:#d9cffb}
+
+/* The choices of the whole stadium */
+.std-settings{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px 20px;scroll-padding:16px}
+.std-settings fieldset{border:none;padding:0 0 13px;margin:0 0 12px;min-width:0}
+.std-settings fieldset:not(:last-child){border-bottom:1px solid var(--line)}
+.std-settings fieldset:last-child{margin:0;padding:0}
+.std-settings legend{font-size:15px;letter-spacing:-.2px;font-weight:650;padding:0;margin:0 0 10px}
+.std-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#stadiumDialog .std-presets button{display:grid;justify-items:center;align-content:space-between;gap:5px;padding:7px 4px 6px;border:1px solid #dfe3ee;font-size:11.5px;line-height:1.25;color:#454e66;background:#fbfbfe}
+#stadiumDialog .std-presets button:hover{border-color:#b9abf2;background:#f5f2ff}
+.std-presets i{display:block;width:100%;height:56px}
+#stadiumDialog .std-presets svg{display:block;width:100%;height:100%;stroke:none;fill:none}
+.std-shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#stadiumDialog .std-shapes button{flex-direction:column;display:flex;align-items:center;gap:5px;padding:8px 4px 7px;font-size:12px}
+#stadiumDialog .std-shapes svg{width:46px;height:31px;fill:#e8e4fb;fill-rule:evenodd;stroke-width:1.3}
+#stadiumDialog .std-check{display:flex;align-items:center;gap:8px;color:#33374d;font-size:13px;cursor:pointer}
+#stadiumDialog input[type=checkbox]{width:16px;height:16px;padding:0;accent-color:var(--accent);flex:none}
+.std-shapes+.std-check{margin-top:12px!important}
+.std-sides{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#stadiumDialog .std-sides button{display:flex;align-items:center;gap:6px}
+.std-sides i{width:9px;height:9px;border-radius:3px;background:var(--side);flex:none}
+.std-tiers{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;color:#555e75;font-size:12px;font-weight:600}
+.std-tiers .std-choice{flex:0 1 190px}
+.std-ranges{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:12px}
+.std-ranges output{float:inline-end;color:#4a2ec0;font-weight:700;font-size:13px}
+#stadiumDialog .std-ranges input{margin-top:7px;cursor:pointer}
+.std-ranges label:has(:disabled),.std-check:has(:disabled){opacity:.5}
+.std-extras{display:flex;align-items:center;gap:8px 16px;margin-top:12px;flex-wrap:wrap}
+.std-extras .border{margin-inline-start:auto;height:32px;padding:0 11px;font-size:12px}
+#stadiumDialog .std-colour{display:flex;align-items:center;gap:7px;font-size:13px;color:#33374d;cursor:pointer}
+#stadiumDialog input[type=color]{width:34px;height:26px;padding:2px;cursor:pointer}
+#stadiumDialog :is(.std-corners,.std-start){font-size:12px;margin-top:11px}
+#stadiumDialog .std-start{margin-top:8px}
+
+.std-foot{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:14px;border-top:1px solid var(--line);padding:12px 24px}
+.std-error{grid-column:1/-1;margin-bottom:8px;color:#aa2840;font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.std-error.std-warn{color:#8a5300}
+#stadiumDialog .std-replace:not([hidden]){display:flex;align-items:center;gap:7px;color:#33374d;font-size:13px;cursor:pointer}
+#stadiumDialog .std-replace:not([hidden])+p{padding-inline-start:23px}
+#stadiumDialog .std-note{font-size:12.5px}
+
+@media(max-width:1180px),(max-height:760px){
+    #stadiumDialog .std-cuts span{display:none}
+    .std-stage{padding:10px 12px;gap:7px}
+    .std-summary{padding:4px 0;font-size:11px}
+    .std-summary b{font-size:17px}
+    .std-block{gap:6px;padding:7px 9px}
+    #stadiumDialog .std-kinds button{padding-block:5px}
+}
+@media(max-width:900px){
+    #stadiumDialog{width:100vw;height:100dvh;border-radius:0;border:none}
+    /* One column that scrolls: each part keeps its full height. */
+    .std-body{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;overflow:auto}
+    .std-stage{grid-template-rows:auto 44dvh auto;border-inline-end:none;border-bottom:1px solid var(--line)}
+    .std-settings{overflow:visible}
+    .std-head,.std-foot{padding:9px 14px}
+}
+@media(max-width:620px){
+    .std-chosen{flex-wrap:wrap}
+    .std-chosen .std-choice{width:100%;flex-wrap:wrap}
+    .std-kinds{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .std-foot{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+    .std-actions button{flex:1}
+    #stadiumDialog .std-tabs button{padding:6px 8px}
+}

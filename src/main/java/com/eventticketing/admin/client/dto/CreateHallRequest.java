@@ -7,6 +7,7 @@ public record CreateHallRequest(
         Integer numRows,
         Integer numColumns,
         String numberingScheme,
-        Integer capacity
+        Integer capacity,
+        String hallType
 ) {
 }

@@ -23,6 +23,16 @@
                 <label for="address">Address</label>
                 <input type="text" id="address" th:field="*{address}"/>
             </div>
+            <div class="field" th:fragment="hallTypeChooser" th:if="${hallTypesEnabled == true}">
+                <label for="hallType">Hall type</label>
+                <select id="hallType" th:field="*{hallType}" aria-describedby="hall-type-hint">
+                    <option value="REGULAR">Regular hall</option>
+                    <option value="AMPHITHEATER">Amphitheatre</option>
+                    <option value="STADIUM">Stadium</option>
+                </select>
+                <div id="hall-type-hint" class="hint">All layouts share this type. You can add stands to any hall type in V2 Editor.</div>
+                <div class="err" th:if="${#fields.hasErrors('hallType')}" th:errors="*{hallType}">error</div>
+            </div>
             <h2 class="group-title"><b>02</b> Seating and capacity</h2>
             <div class="field seating-choice">
                 <label><input type="checkbox" th:field="*{seated}"/> Design a venue map</label>
@@ -36,6 +46,7 @@
                     <div class="field"><label for="numColumns">Columns (seats per row) <span class="muted">(optional)</span></label><input type="number" id="numColumns" th:field="*{numColumns}" min="1" placeholder="Leave empty to add later"/></div>
                 </div>
                 <p class="muted" style="margin:4px 0 8px">For an amphitheatre, leave both fields empty. After creating the hall, open V2 Editor and choose Amphitheatre.</p>
+                <p class="muted">For a stadium, leave the grid empty. Then open V2 Editor and use Stadium Builder, or choose Amman International Stadium in Templates.</p>
 
                 <div id="builderWrap" style="margin-top:6px">
                     <div class="layout-toolbar">

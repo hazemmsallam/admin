@@ -136,7 +136,7 @@ public class TicketingClient {
     }
 
     public void deleteHall(Long id) {
-        rest.delete().uri("/api/halls/{id}", id).retrieve().toBodilessEntity();
+        rest.delete().uri("/api/halls/{id}/with-layouts", id).retrieve().toBodilessEntity();
     }
 
     // ---------------------------------------------------------------- events

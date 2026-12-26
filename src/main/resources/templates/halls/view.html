@@ -3,13 +3,19 @@
 <head th:replace="~{fragments/common :: head('Hall')}"></head>
 <body>
 <header th:replace="~{fragments/common :: topbar}"></header>
-<main class="container hall-page" th:with="physicalId=${ownerId ?: hall.id()}">
+<main class="container hall-page" th:with="physicalId=${ownerId ?: hall.id()}"
+      th:data-hall-type="${hallTypesEnabled == true ? hall.hallType() : null}">
     <div th:replace="~{fragments/common :: flash}"></div>
     <div class="page-head">
         <h1 th:text="${hall.name()}" translate="no">Hall</h1>
         <div>
             <a th:if="${hall.seated()}" th:href="@{/halls/{id}/appearance(id=${hall.id()})}" class="btn secondary">Appearance</a>
+            <a th:if="${hall.hallType() == 'STADIUM'}" th:href="@{/halls/{id}/appearance(id=${hall.id()})}+'#stadiumAds'" class="btn secondary">إعلانات الستاد · Stadium ads</a>
             <a th:href="@{/halls/{id}/edit(id=${physicalId})}" class="btn secondary">Edit hall</a>
+            <form class="inline" th:action="@{/halls/{id}/delete(id=${physicalId})}" th:data-name="${hall.name()}" method="post"
+                  onsubmit="return confirm(this.dataset.name + '\n' + (window.AdminLanguage?.t('Permanently delete this hall and all its layouts? This cannot be undone.') || 'Permanently delete this hall and all its layouts? This cannot be undone.'));">
+                <button type="submit" class="btn danger small">Delete hall</button>
+            </form>
             <a th:href="@{/halls}" class="btn secondary">Back</a>
         </div>
     </div>
@@ -17,7 +23,9 @@
     <div class="card">
         <p><strong>Address:</strong> <span translate="no" th:text="${hall.address()} ?: '—'">—</span></p>
         <p><strong th:text="${hall.seated()} ? 'Layout capacity' : 'Capacity'">Capacity</strong> · <span th:text="${hall.capacity()}">0</span></p>
-        <p><strong>Type:</strong> <span th:text="${hall.seated()} ? 'With venue map' : 'Capacity only'">type</span></p>
+        <p th:if="${hallTypesEnabled == true}"><strong>Hall type</strong> ·
+            <span th:text="${hall.hallType() == 'STADIUM' ? 'Stadium' : (hall.hallType() == 'AMPHITHEATER' ? 'Amphitheatre' : 'Regular hall')}"></span></p>
+        <p><strong>Seating and capacity</strong> · <span th:text="${hall.seated()} ? 'With venue map' : 'Capacity only'">type</span></p>
         <p th:if="${hall.seated() and layouts == null}"><strong>Layout:</strong>
             <span th:text="${hall.numRows()!=null and hall.numColumns()!=null ? hall.numRows() + ' rows × ' + hall.numColumns() + ' columns' : 'Custom layout'}">grid</span></p>
     </div>
@@ -190,7 +198,7 @@
         <div class="layout-actions">
             <button type="button" id="btnEdit" class="btn secondary small">Edit mode</button>
             <button type="button" id="venueV2Button" class="btn small" th:data-url="@{/venue-studio.html(mode='admin')}" th:data-hall="${hall.name()}"><svg class="glyph g-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2q1 9 10 10-9 1-10 10Q11 13 2 12q9-1 10-10Z"/></svg>V2 Editor</button>
-            <button type="button" id="venueDesignerButton" class="btn small hidden" th:data-style="${hall.venueStyle()}">Venue Designer</button>
+            <button type="button" id="venueDesignerButton" class="btn small hidden" th:data-style="${hall.venueStyle()}" th:data-architecture="${hall.architectureTemplate()}" th:data-stadium-design="${stadiumDesign}">Venue Designer</button>
             <button type="button" id="btnSave" class="btn small hidden">Save layout</button>
             <button type="button" id="btnCancel" class="btn secondary small hidden">Cancel</button>
             <button type="button" id="btnExportLayout" class="btn secondary small">Export JSON</button>
@@ -413,6 +421,7 @@
             <div>
                 <label for="sxMode">Booking mode</label>
                 <select id="sxMode">
+                    <option value="EMPTY" disabled>Empty · edit in V2</option>
                     <option value="SEATED">Seated (chairs inside)</option>
                     <option value="GENERAL_ADMISSION">General admission (capacity)</option>
                 </select>
@@ -719,7 +728,7 @@
                     <label>Aisle width (px)<input name="aisle" type="number" min="160" max="600" value="220" required/></label>
 
                 </fieldset>
-                <label>Room &amp; floor<select name="room"><option value="GOLD">Champagne</option><option value="NIGHT">Midnight</option><option value="ROSE">Rose</option><option value="AUDITORIUM">Auditorium</option></select></label>
+                <label>Room &amp; floor<select name="room"><option value="GOLD">Champagne</option><option value="NIGHT">Midnight</option><option value="ROSE">Rose</option><option value="AUDITORIUM">Culture Palace</option><option value="ROMAN">Roman Theatre</option></select></label>
                 <label>Chair trim<select name="trim"><option value="GOLD">Gold</option><option value="SILVER">Silver</option></select></label>
                 <button type="button" class="btn secondary" id="venueStore">Save as template</button>
                 <button type="button" class="btn secondary" id="venueRemove">Delete template</button>
@@ -748,10 +757,10 @@
 <script th:src="@{/js/hall-video.js(v=1)}"></script>
 <link rel="stylesheet" th:href="@{/css/venue-designer.css(v=2)}"/>
 <script th:src="@{/js/venue-designer.js(v=5)}"></script>
-<script th:src="@{/js/studio-link.js(v=10)}"></script>
+<script th:src="@{/js/studio-link.js(v=17)}"></script>
 <script th:src="@{/js/auditorium-builder.js(v=4)}"></script>
-<script th:src="@{/js/seat-layout.js(v=49)}"></script>
-<script th:src="@{/js/section-layout.js(v=37)}"></script>
+<script th:src="@{/js/seat-layout.js(v=62)}"></script>
+<script th:src="@{/js/section-layout.js(v=41)}"></script>
 <script th:src="@{/js/hall-focus-mode.js(v=16)}"></script>
 <script type="module" th:src="@{/js/hall-3d.js(v=13)}"></script>
 </body>

@@ -21,6 +21,14 @@
                     The section price applies to one seat, one admission or one whole table.
                     After saving, use <a th:href="@{/events/{id}/tables(id=${event.id()})}">Table sales</a>
                     to change the sale mode or price of an individual table.</p>
+                <fieldset id="bulk-pricing" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+                    <legend>Bulk pricing</legend>
+                    <label>Section name <input type="search" data-search /></label>
+                    <label><input type="checkbox" data-all /> Select visible</label>
+                    <label>Price <input type="number" min="0" step="0.01" data-price /></label>
+                    <button type="button" class="btn secondary">Apply to selected</button>
+                    <output aria-live="polite"></output>
+                </fieldset>
                 <table class="table">
                     <thead>
                     <tr><th>Section</th><th>Type</th><th style="width:180px">Price</th><th>Currency</th></tr>
@@ -28,6 +36,7 @@
                     <tbody>
                     <tr th:each="row, i : *{sections}">
                         <td>
+                            <input type="checkbox" data-row th:attr="aria-label=${row.name}" />
                             <span data-section-caption translate="no" th:attr="data-section-id=${row.sectionId}" th:text="${row.name}">Section</span>
                             <input type="hidden" th:field="*{sections[__${i.index}__].sectionId}"/>
                             <input type="hidden" th:field="*{sections[__${i.index}__].name}"/>
@@ -57,5 +66,6 @@
         </form>
     </div>
 </main>
+<script src="/js/bulk-pricing.js"></script>
 </body>
 </html>

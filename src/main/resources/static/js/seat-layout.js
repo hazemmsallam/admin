@@ -42,6 +42,77 @@
         return response.json();
     }
 
+    function needsLayoutReload(draft, hall, savedIds) {
+        if (!draft.sections) return false;
+        if (!savedIds) return true; // Ambiguous empty sections cannot safely share an ID.
+        // Promotion moves the outline and profile to a surface. Updating IDs
+        // alone leaves a stale section that would be submitted on the next save.
+        const saved = new Map((hall.sections || []).map(s => [s.id, s]));
+        return draft.sections.some(s => {
+            const section = saved.get(savedIds.get(s.clientKey));
+            if ((section?.surfaceKey || "") !== (s.surfaceKey || "")) return true;
+            if (!section?.surfaceKey) return false;
+            // A single zone can acquire the stand's full boundary on save.
+            const before = s.points || [], after = section.points || [];
+            return before.length !== after.length ||
+                before.some((p, i) => p.x !== after[i].x || p.y !== after[i].y);
+        });
+    }
+
+    // V2 leaves a default outline empty. Show the same boundary the API will
+    // supply, without replacing custom outlines or guessing where a split lies.
+    function fillSingleStandOutlines(stands, sections, seats) {
+        const only = new Map();
+        for (const zone of sections) {
+            if (zone.surfaceKey) only.set(zone.surfaceKey, only.has(zone.surfaceKey) ? null : zone);
+        }
+        const occupied = new Set();
+        for (const seat of seats) {
+            if (!seat.standKey) continue;
+            occupied.add(seat.standKey);
+            if (only.get(seat.standKey)?.clientKey !== seat.sectionKey) only.delete(seat.standKey);
+        }
+        for (const stand of stands) {
+            const zone = only.get(stand.key);
+            if (occupied.has(stand.key) && zone?.bookingMode === "SEATED" && !zone.points.length) {
+                zone.points = structuredClone(stand.points);
+            }
+        }
+    }
+
+    // Translate a physical stand as one unit, including across a selection of
+    // several sales zones. Snapshot once so repeated pointer events cannot drift.
+    function planSectionMove(stands, sections, selection) {
+        const keys = new Set(selection.map(s => s.surfaceKey).filter(Boolean));
+        const movers = sections.filter(s => selection.includes(s) || keys.has(s.surfaceKey));
+        const zones = movers.map(s => ({section: s, pts: s.points}));
+        const physical = stands.map(stand => ({stand, pts: stand.points.map(p => [p.x, p.y])}));
+        const moving = physical.filter(item => keys.has(item.stand.key));
+        const outlines = zones.filter(item => !item.section.surfaceKey).concat(moving);
+        const fixed = sections.filter(s => !s.surfaceKey && !movers.includes(s)).map(s => ({points: s.points}))
+            .concat(physical.filter(item => !keys.has(item.stand.key)).map(item => ({points: item.pts})));
+        const shifted = (item, dx, dy) => item.pts.map(([x, y]) => [x + dx, y + dy]);
+        return {
+            movers, fixed, outlines,
+            footprints: (dx, dy) => outlines.map(item => ({points: shifted(item, dx, dy)})),
+            apply(dx, dy) {
+                for (const item of zones) item.section.points = shifted(item, dx, dy);
+                for (const item of moving) item.stand.points = shifted(item, dx, dy).map(([x, y]) => ({x, y}));
+            }
+        };
+    }
+
+    function validSeatPlacement(seat, sections, footprints) {
+        if (!seat.sectionKey && !seat.standKey) return true;
+        const zone = sections.get(seat.sectionKey);
+        if (!zone || (seat.standKey && zone.surfaceKey && zone.surfaceKey !== seat.standKey)) return false;
+        const key = seat.standKey || zone.surfaceKey;
+        if (!key) return seatFitsSection(seat, seat.x, seat.y, zone);
+        const stand = footprints.get(key);
+        return !!stand && seatFitsSection(seat, seat.x, seat.y, stand) &&
+            (!zone.polygon.length || seatFitsSection(seat, seat.x, seat.y, zone));
+    }
+
     // Reserve existing row slots first. A renamed seat keeps its identity
     // when the remaining legacy grid is fitted back onto the physical rows.
     function fitTierSeats(section, plan, current, otherLabels) {
@@ -70,7 +141,8 @@
     }
 
     if (typeof module !== "undefined" && module.exports && typeof document === "undefined") {
-        module.exports = { showLayoutSaveError, saveHallLayout, fitTierSeats };
+        module.exports = { showLayoutSaveError, saveHallLayout, needsLayoutReload, fitTierSeats,
+            fillSingleStandOutlines, planSectionMove, validSeatPlacement };
         return;
     }
 
@@ -138,6 +210,10 @@
     var inHeight = document.getElementById("inHeight");
 
     var editing = false;
+    // The choices behind a stadium from the stadium builder. Its building is drawn from them, so its blocks change in V2 Editor only.
+    let savedDesign = JSON.parse(document.getElementById("venueDesignerButton")?.dataset.stadiumDesign || "null");
+    let stadiumDesign = savedDesign;
+    function byHand() { return editing && !stadiumDesign; }
     var selection = [];
     var primary = null;
     var structureChanged = false; // seats added/removed -> Cancel must reload
@@ -249,6 +325,8 @@
 
         var hw = seat.w / 2, hh = seat.h / 2;
         var cx = x + hw, cy = y + hh;
+        // Match the backend's tiny tolerance for clipped, rotated zone edges.
+        if (bounds.surfaceKey) { hw -= 0.00001; hh -= 0.00001; }
         var angle = (seat.rot || 0) * Math.PI / 180;
         var cos = Math.cos(angle), sin = Math.sin(angle);
         for (var horizontal = -1; horizontal <= 1; horizontal += 2) {
@@ -346,7 +424,7 @@
 
     // --- Dragging (whole selection) -----------------------------------------
     function onSeatPointerDown(e) {
-        if (!editing) { return; }
+        if (!byHand()) { return; }
         e.preventDefault();
         clearTableSelection();
         var el = e.currentTarget;
@@ -443,7 +521,7 @@
     canvas.addEventListener("pointerdown", onCanvasPointerDown);
 
     function onCanvasPointerDown(e) {
-        if (!editing || e.target !== canvas || e.button !== 0 || e.isPrimary === false) { return; }
+        if (!byHand() || e.target !== canvas || e.button !== 0 || e.isPrimary === false) { return; }
         e.preventDefault();
         clearTableSelection();
 
@@ -827,7 +905,7 @@
     }
 
     function applyCanvasSize() {
-        if (!editing) { return; }
+        if (!byHand()) { return; }
         var requestedWidth = clamp(int(canvasWidthInput && canvasWidthInput.value, W), 320, 12000);
         var requestedHeight = clamp(int(canvasHeightInput && canvasHeightInput.value, H), 240, 12000);
         var minimum = minimumCanvasSize();
@@ -854,7 +932,7 @@
     }
 
     function fitCanvasToContents() {
-        if (!editing) { return; }
+        if (!byHand()) { return; }
         var bounds = contentBounds();
         var width = Math.max(320, Math.ceil(bounds.right - bounds.left + 2 * LAYOUT_MARGIN));
         var dx = Math.round(width / 2 - (bounds.left + bounds.right) / 2);
@@ -1351,7 +1429,7 @@
 
     function refreshArrangeTools() {
         if (!arrangeTools) { return; }
-        var show = editing && selection.length >= 2;
+        var show = byHand() && selection.length >= 2;
         arrangeTools.classList.toggle("hidden", !show);
         if (!show) { return; }
 
@@ -1738,7 +1816,7 @@
         label.className = "object-label";
         label.textContent = t.objectType === "GATE" ? "↪ " + (t.label || noun) : (t.label || noun);
         el.appendChild(label);
-        if (editing && el === tableSel) { appendObjectHandles(el); }
+        if (byHand() && el === tableSel) { appendObjectHandles(el); }
         el.title = (t.label ? t.label + " — " : "") + noun +
             (t.objectType === "TABLE" ? " (" + t.shape.toLowerCase() + ")" : "");
     }
@@ -1796,7 +1874,7 @@
     }
 
     function startObjectUniformResize(e, el) {
-        if (!editing || el !== tableSel) { return; }
+        if (!byHand() || el !== tableSel) { return; }
         e.preventDefault();
         e.stopPropagation();
         var t = el._tt;
@@ -1828,7 +1906,7 @@
     }
 
     function startObjectEdgeResize(e, el, dir) {
-        if (!editing || el !== tableSel) { return; }
+        if (!byHand() || el !== tableSel) { return; }
         e.preventDefault();
         e.stopPropagation();
         var t = el._tt;
@@ -1943,7 +2021,7 @@
     }
 
     function startObjectRotate(e, el) {
-        if (!editing || el !== tableSel) { return; }
+        if (!byHand() || el !== tableSel) { return; }
         e.preventDefault();
         e.stopPropagation();
         var t = el._tt;
@@ -1984,7 +2062,7 @@
     }
 
     function onTablePointerDown(e) {
-        if (!editing) { return; }
+        if (!byHand()) { return; }
         e.preventDefault();
         e.stopPropagation();
         var el = e.currentTarget;
@@ -2035,7 +2113,7 @@
 
     function refreshTableInspector() {
         if (!tableInspector) { return; }
-        if (!tableSel || !editing) { tableInspector.classList.add("hidden"); return; }
+        if (!tableSel || !byHand()) { tableInspector.classList.add("hidden"); return; }
         tableInspector.classList.remove("hidden");
         var t = tableSel._tt;
         var noun = objectNames[t.objectType];
@@ -2309,7 +2387,7 @@
             refresh();
         });
         on("btnGenerateTables", function () {
-            if (!editing) { return; }
+            if (!byHand()) { return; }
             const focus = window.SeatBoundsOverride;
             const selected = window.HallSectionEditor.getSelectedSection();
             sections = window.HallSectionEditor.getSections().filter(s =>
@@ -2330,7 +2408,7 @@
         form.addEventListener("submit", function (event) {
             event.preventDefault();
             refresh();
-            if (!draft || !editing) { return; }
+            if (!draft || !byHand()) { return; }
             const chairs = draft.seats.length / draft.tables.length;
             const added = createChips(draft.seats);
             const sets = draft.tables.map((t, index) => {
@@ -2518,6 +2596,9 @@
 
     let savedStyle = designerButton?.dataset.style || "GOLD-GOLD";
     let venueStyle = savedStyle;
+    let savedArchitecture = designerButton?.dataset.architecture || undefined;
+    let architectureTemplate = savedArchitecture;
+    const stadiumHall = document.querySelector('.hall-page')?.dataset.hallType === 'STADIUM';
     const studioButton=document.getElementById('venueV2Button');
     const studioKey='venue-studio:v2:hall:'+hallId;
     // An older admin may render a newer template but silently drop unknown sales fields.
@@ -2544,9 +2625,17 @@
             if(child!==owner||owner!==studioWindow||child.closed)return;
             return {
                 title:studioButton.dataset.hall,
+                hallType:document.querySelector('.hall-page')?.dataset.hallType,
                 model:resume.model,
                 sectionIds:Object.fromEntries(Object.entries(resume.index.sections).map(([slot,ref])=>[slot,ref?.id])),
-                venueStyle:base.venueStyle,
+                venueStyle:base.venueStyle, architectureTemplate:base.architectureTemplate, stadiumDesign:base.stadiumDesign,
+                async architectureCatalog(){
+                    if(owner!==studioWindow||child.closed)throw Error('Reopen V2 from this hall.');
+                    const url='/api/architecture-templates';
+                    const response=await fetch(url,{mode:'same-origin',cache:'no-store'});
+                    if(!response.ok)throw Error('Catalog unavailable');
+                    return response.json();
+                },
                 async previewAssignment(request){
                     if(owner!==studioWindow||child.closed)throw Error('Reopen V2 from this hall.');
                     const response=await fetch('/halls/assignment-preview',{
@@ -2569,6 +2658,9 @@
                     studioIndex(draft,slots);
                     // Geometry signatures exclude finishes. Preserve concurrent style-only
                     // edits unless both editors changed the room to different finishes.
+                    if(draft.architectureTemplate===base.architectureTemplate)draft.architectureTemplate=architectureTemplate;
+                    else if(architectureTemplate!==base.architectureTemplate&&draft.architectureTemplate!==architectureTemplate)
+                        throw Error('Architecture changed. Reopen V2 from this hall.');
                     if(draft.venueStyle===base.venueStyle)draft.venueStyle=venueStyle;
                     else if(venueStyle!==base.venueStyle&&draft.venueStyle!==venueStyle)
                         throw Error('Room style changed. Export your JSON and reopen V2 from this hall.');
@@ -2643,7 +2735,8 @@
             layoutWidth: W,
             layoutHeight: H,
             seats: chips.map(serializeSeat),
-            venueStyle: venueStyle,
+            venueStyle: venueStyle, architectureTemplate,
+            ...(stadiumDesign ? {stadiumDesign} : {}),
             stagePoints: window.HallSectionEditor ? stageOutline() : null,
             layoutObjects: tablePayload(),
             sections: sections
@@ -2692,7 +2785,7 @@
         if (!Array.isArray(raw.seats)) {
             throw new Error("The layout must include a seats array, even for an empty room.");
         }
-        if (raw.seats.length > MAX_IMPORT_SEATS) {
+        if (raw.seats.length > (stadiumHall||raw.architectureTemplate==="STADIUM"?25000:MAX_IMPORT_SEATS)) {
             throw new Error("The layout contains too many seats.");
         }
 
@@ -2771,11 +2864,11 @@
             if (clientKey && sectionKeys.has(clientKey)) { throw new Error("Duplicate section reference."); }
             if (clientKey) {
                 sectionKeys.add(clientKey);
-                if (item.bookingMode !== "GENERAL_ADMISSION") { seatedSectionKeys.add(clientKey); }
+                if (item.bookingMode !== "GENERAL_ADMISSION" && item.bookingMode !== "EMPTY") { seatedSectionKeys.add(clientKey); }
             }
             var points = Array.isArray(item.points) ? item.points : [];
             if (points.length > 2000) { throw new Error(at + " has too many boundary points."); }
-            var mode = item.bookingMode === "GENERAL_ADMISSION"
+            var mode = item.bookingMode === "EMPTY" ? "EMPTY" : item.bookingMode === "GENERAL_ADMISSION"
                 ? "GENERAL_ADMISSION"
                 : "SEATED";
             var capacity = item.capacity == null ? null
@@ -2788,8 +2881,9 @@
                 name: name,
                 clientKey: clientKey,
                 serviceFeePerTicket: item.serviceFeePerTicket,
+                surfaceKey: item.surfaceKey, additionalSurfaceKeys: item.additionalSurfaceKeys,
                 tiering: item.tiering?.mode === "AUTO" || (mode === "GENERAL_ADMISSION") === (item.tiering?.mode === "TERRACE")
-                    ? studioTiering(item.tiering, at) : undefined,
+                    ? studioTiering(item.tiering, at, !!item.surfaceKey) : undefined,
                 bookingMode: mode,
                 currency: typeof item.currency === "string" ? item.currency : null,
                 capacity: capacity,
@@ -2799,7 +2893,7 @@
                     var x = Array.isArray(point) ? point[0] : point.x;
                     var y = Array.isArray(point) ? point[1] : point.y;
                     // Preserve concentric edges and the exact width of the aisle exits.
-                    var precise = item.tiering?.setting === "OUTDOOR";
+                    var precise = !!item.surfaceKey || item.tiering?.setting === "OUTDOOR";
                     return {
                         x: importNumber(x, at + " point " + (pointIndex + 1) + " X", 0, 1000000, precise),
                         y: importNumber(y, at + " point " + (pointIndex + 1) + " Y", 0, 1000000, precise)
@@ -2821,9 +2915,12 @@
         }
         const chairless = tables.some(t => t.tableKey && t.guestCapacity > 0 &&
             t.sellingMode === "WHOLE_TABLE" && t.ticketMode === "PER_TABLE");
-        if (!seats.length && !chairless && savedState.length && (!sections.length ||
+        const explicitlyEmpty = new Set((Array.isArray(raw.stands) ? raw.stands : [])
+            .filter(stand => stand?.empty === true).map(stand => stand.key));
+        if (!seats.length && !chairless && savedState.length &&
+                !savedState.every(s => s.standKey && explicitlyEmpty.has(s.standKey)) && (!sections.length ||
                 !sections.every(s => s.bookingMode === "GENERAL_ADMISSION" && s.capacity > 0 &&
-                    s.tiering?.mode === "TERRACE" && s.points.length >= 3))) {
+                    (s.surfaceKey || s.tiering?.mode === "TERRACE") && s.points.length >= 3))) {
             throw new Error("An empty layout cannot replace existing seats.");
         }
         if (seats.some(function (seat) { return seat.sectionKey && !seatedSectionKeys.has(seat.sectionKey); })) {
@@ -2834,6 +2931,11 @@
             throw new Error("This draft has no stand data. Reopen V2 or import a layout with its stands.");
         }
         const importedStands = normalizeStands(raw.stands ?? [], seats, raw.layoutWidth, raw.layoutHeight);
+        const surfaceKeys = new Set(importedStands.map(s => s.key));
+        if (sections.some(s => s.surfaceKey && !surfaceKeys.has(s.surfaceKey))) {
+            throw new Error("The section references an unknown surface.");
+        }
+        fillSingleStandOutlines(importedStands, sections, seats);
         var importedStage = raw.stagePoints == null ? [] : raw.stagePoints;
         if (!Array.isArray(importedStage) || importedStage.length > 512 ||
                 (importedStage.length && importedStage.length < 3) ||
@@ -2843,8 +2945,15 @@
                 })) {
             throw new Error("Invalid stage outline.");
         }
+        const template = raw.architectureTemplate ??
+            (raw.venueStyle?.startsWith('ROMAN-') ? 'ROMAN_THEATRE' :
+             raw.venueStyle?.startsWith('AUDITORIUM-') ? 'CULTURE_PALACE' : architectureTemplate);
+        const design = template === 'CUSTOM_STADIUM' && raw.stadiumDesign || null;
         return {
-            venueStyle: /^(GOLD|NIGHT|ROSE|AUDITORIUM)-(GOLD|SILVER)$/.test(raw.venueStyle) ? raw.venueStyle : venueStyle,
+            // A built stadium cannot be drawn without its choices.
+            architectureTemplate: template === 'CUSTOM_STADIUM' && !design ? 'CUSTOM' : template,
+            stadiumDesign: design,
+            venueStyle: /^(GOLD|NIGHT|ROSE|AUDITORIUM|ROMAN)-(GOLD|SILVER)$/.test(raw.venueStyle) ? raw.venueStyle : venueStyle,
             stagePoints: importedStage,
             stands: importedStands,
             sourceHallId: importOptionalId(raw.sourceHallId),
@@ -2867,15 +2976,16 @@
                 keys.has(stand.key) || typeof stand.name !== "string" || !stand.name.trim() ||
                 !Array.isArray(stand.points) || stand.points.length < 3 || stand.points.length > 2000 ||
                 stand.points.some(p => !Number.isFinite(p?.x) || !Number.isFinite(p?.y) ||
-                    p.x < 0 || p.x > width || p.y < 0 || p.y > height) || stand.tiering?.mode !== "TIERED") {
+                    p.x < 0 || p.x > width || p.y < 0 || p.y > height) || stand.tiering?.mode !== (stand.type === "FLAT" ? "FLAT" : "TIERED")) {
                 throw new Error("Check the name, key and outline of each stand.");
             }
             keys.add(stand.key);
             return {key: stand.key, name: stand.name, points: structuredClone(stand.points),
+                type: stand.type, steps: stand.steps, empty: stand.empty === true,
                 tiering: studioTiering(stand.tiering, stand.name)};
         });
         for (const seat of seats) {
-            if (seat.standKey && (!keys.has(seat.standKey) || !seat.sectionKey || seat.tableKey)) {
+            if (seat.standKey && (!keys.has(seat.standKey) || !seat.sectionKey || (seat.tableKey && !result.some(s => s.key === seat.standKey && s.type === 'FLAT')))) {
                 throw new Error("Check the stand and sales section for seat " + seat.label + ".");
             }
         }
@@ -2898,6 +3008,8 @@
 
         setSelection([]);
         venueStyle = layout.venueStyle;
+        architectureTemplate = layout.architectureTemplate;
+        stadiumDesign = layout.stadiumDesign;
         stands = layout.stands;
         clearTableSelection();
         setCanvasSize(layout.width, layout.height);
@@ -2946,8 +3058,7 @@
 
         if(!exactSize)ensureCanvasFits(created.map(function (el) { return el._st; }));
         structureChanged = true;
-        setSelection([]);
-        refreshTableInspector();
+        refreshMode();
         markDirty();
         statusEl.textContent = "Imported " + created.length + " seats, " +
             tableEls.length + " objects, and " + layout.sections.length +
@@ -2957,8 +3068,10 @@
 
     function importLayoutFile(file) {
         if (!file) { return; }
-        if (file.size > MAX_IMPORT_BYTES) {
-            statusEl.textContent = "Import failed: the JSON file is larger than 5 MB.";
+        // The seats of a stadium need about 10 MB of indented JSON.
+        const limit = stadiumHall ? 3 * MAX_IMPORT_BYTES : MAX_IMPORT_BYTES;
+        if (file.size > limit) {
+            statusEl.textContent = "Import failed: the JSON file is larger than " + limit / 1048576 + " MB.";
             statusEl.className = "layout-status error-text";
             return;
         }
@@ -3003,14 +3116,21 @@
         btnEdit.classList.toggle("hidden", on);
         btnSave.classList.toggle("hidden", !on);
         btnCancel.classList.toggle("hidden", !on);
-        designerButton?.classList.toggle("hidden", !on);
         if (btnImportLayout) { btnImportLayout.classList.toggle("hidden", !on); }
+        refreshMode();
+    }
+
+    /** Show the tools for changing the plan on this page, where that is possible. */
+    function refreshMode() {
+        const on = byHand();
+        canvas.classList.toggle("locked", editing && !on);
+        designerButton?.classList.toggle("hidden", !on);
         tools.classList.toggle("hidden", !on);
         if (bulkGridTools) { bulkGridTools.classList.toggle("hidden", !on); }
         if (canvasSizeTools) { canvasSizeTools.classList.toggle("hidden", !on); }
         if (tableTools) { tableTools.classList.toggle("hidden", !on); }
         refreshArrangeTools();
-        hintEl.textContent = "";
+        hintEl.textContent = editing && !on ? "Change the blocks of this stadium in V2 Editor. Its seats stay on their steps." : "";
         if (!on) {
             if (marquee) { cleanupMarquee(); }
             setSelection([]);
@@ -3044,6 +3164,8 @@
             render(el);
         });
         venueStyle = savedStyle;
+        architectureTemplate = savedArchitecture;
+        stadiumDesign = savedDesign;
         stands = structuredClone(savedStands);
         restoreTables();
         if (window.HallSectionEditor) { window.HallSectionEditor.restoreStage(); }
@@ -3059,15 +3181,11 @@
         if (!editor) { return []; }
         var polygons = new Map(editor.getSections().filter(function (section) {
             return section.mode === "SEATED";
-        }).map(function (section) { return [section.key, { polygon: section.points }]; }));
+        }).map(function (section) { return [section.key, { polygon: section.points, surfaceKey: section.surfaceKey }]; }));
         const footprints = new Map(stands.map(stand => [stand.key, {polygon: stand.points}]));
         return chips.filter(function (el) {
-            var seat = el._st;
-            var bounds = polygons.get(seat.sectionKey);
-            const physical = seat.standKey ? footprints.get(seat.standKey) : bounds;
-            var invalid = !!(seat.sectionKey || seat.standKey) &&
-                (!bounds || !physical || !seatFitsSection(seat, seat.x, seat.y, physical));
-            el.classList.toggle("seat-placement-invalid", editing && invalid);
+            var invalid = !validSeatPlacement(el._st, polygons, footprints);
+            el.classList.toggle("seat-placement-invalid", byHand() && invalid);
             return invalid;
         });
     }
@@ -3102,13 +3220,29 @@
             layoutWidth: W,
             layoutHeight: H,
             seats: chips.map(serializeSeat),
-            venueStyle: venueStyle,
+            venueStyle: venueStyle, architectureTemplate,
+            stadiumDesign: stadiumDesign ?? undefined,
             stagePoints: window.HallSectionEditor ? stageOutline() : null,
             layoutObjects: tablePayload(),
             stands: supportsStands ? stands : undefined,
             sections: window.HallSectionEditor ? window.HallSectionEditor.serialize() : null
         };
 
+        if (payload.layoutObjects.some(t => t.id == null && t.objectType === 'TABLE' && !t.sectionKey)) {
+            statusEl.className = 'layout-status error-text';
+            statusEl.textContent = document.documentElement.lang === 'ar'
+                ? 'الطاولة الجديدة تحتاج قسمًا على سطح مسطّح. استخدم أداة الطاولات في محرّر V2 لاختيار السطح.'
+                : 'New tables need a section on a flat surface. Use Tables in V2 to choose the surface.';
+            return;
+        }
+        const unplaced = (payload.sections || []).filter(s => s.id == null && s.surfaceKey == null);
+        if (unplaced.length) {
+            const ar = document.documentElement.lang === 'ar';
+            if (!window.confirm((ar ? 'اختيار أرضية القاعة للأقسام التالية؟ لإضافة سطح آخر، ألغِ وافتح محرّر V2.' :
+                'Use the full hall floor for these sections? Cancel to draw a different surface in V2.') +
+                '\n' + unplaced.map(s => s.name).join(', '))) return;
+            unplaced.forEach(s => { s.surfaceKey = ''; });
+        }
         if (needsTableUpdate(payload)) {
             statusEl.textContent = tableUpdateMessage;
             statusEl.className = "layout-status error-text";
@@ -3127,9 +3261,7 @@
                 return;
             }
             const savedIds = payload.sections && HallSectionIdentity.savedIds(payload, hall);
-            if (payload.sections && !savedIds) {
-                // Saved successfully, but indistinguishable empty drafts must be
-                // read back from the server rather than sharing the wrong ID.
+            if (needsLayoutReload(payload, hall, savedIds)) {
                 window.location.reload();
                 return;
             }
@@ -3170,6 +3302,8 @@
                 window.HallSectionEditor.applyServerIds(savedIds);
                 window.HallSectionEditor.commitStage(hall.stagePoints);
                 savedStyle = venueStyle = hall.venueStyle || "GOLD-GOLD";
+                savedArchitecture = architectureTemplate = hall.architectureTemplate ?? architectureTemplate;
+                savedDesign = stadiumDesign = hall.stadiumDesign ?? null;
                 savedStands = hall.stands ?? [];
                 stands = structuredClone(savedStands);
             }
@@ -3209,7 +3343,7 @@
             version: 1,
             width: W,
             height: H,
-            editing: editing,
+            editing: byHand(),
             selectedKeys: selection.map(function (el) { return ensureSeatKey(el._st); }),
             seats: chips.map(function (el) {
                 var seat = copy(el._st);
@@ -3240,6 +3374,7 @@
 
     window.HallSeatEditor = {
         getState: snapshot,
+        planSectionMove: (sections, selection) => planSectionMove(stands, sections, selection),
         isEditing: function () { return editing; },
         setEditing: function (on) { setEditing(!!on); },
         ensureLayoutBounds: ensureLayoutBounds,
@@ -3273,7 +3408,7 @@
         // Re-clamps every seat in `sectionName` against SeatBoundsOverride (polygon-aware).
         // Call this on entering the Section Edit view to pull any out-of-shape seats back in.
         clampSeatsInSection: function (sectionName) {
-            if (!editing) { return; }
+            if (!byHand()) { return; }
             var want = String(sectionName || "").trim().toLowerCase();
             var moved = false;
             chips.forEach(function (el) {
@@ -3294,7 +3429,7 @@
         // footprint fits, including along concave boundaries.
         fitSeatsInSection: function (count, sectionName) {
             var b = window.SeatBoundsOverride;
-            if (!editing || !b || !b.polygon || b.polygon.length < 3) {
+            if (!byHand() || !b || !b.polygon || b.polygon.length < 3) {
                 return { error: "Open a section with a valid boundary in the seat editor." };
             }
             if (!Number.isInteger(count) || count < 1 || count > 5000) {
@@ -3391,7 +3526,7 @@
             if (el) { selectTable(el); }
         },
         applyTablePatch: function (patches, options) {
-            if (!editing) { return false; }
+            if (!byHand()) { return false; }
             var changed = false;
             var changedStates = [];
             (patches || []).forEach(function (patch) {
@@ -3424,7 +3559,7 @@
         // Relative row structure is preserved so labels stay sensible. Returns the new keys, or
         // an empty array when the plan was rejected (e.g. it would overlap existing seats).
         createSeats: function (specs) {
-            if (!editing || !specs || !specs.length) { return []; }
+            if (!byHand() || !specs || !specs.length) { return []; }
             var baseRow = maxRow();
             var rowsSeen = {}, nextRow = 0, colCount = {};
             var states = specs.map(function (sp) {
@@ -3452,7 +3587,7 @@
             return added.map(function (el) { return ensureSeatKey(el._st); });
         },
         createTables: function (specs) {
-            if (!editing || !specs || !specs.length) { return []; }
+            if (!byHand() || !specs || !specs.length) { return []; }
             var made = [];
             specs.forEach(function (sp) {
                 var objectType = OBJECT_TYPES[sp.objectType] ? sp.objectType : "TABLE";
@@ -3484,7 +3619,7 @@
             return made;
         },
         applySeatSectionPatch: function (patches, options) {
-            if (!editing) { return false; }
+            if (!byHand()) { return false; }
             var changed = false;
             (patches || []).forEach(function (patch) {
                 var el = findByKey(patch.key);
@@ -3502,7 +3637,7 @@
             return changed;
         },
         applySpatialPatch: function (patches, options) {
-            if (!editing) { return false; }
+            if (!byHand()) { return false; }
             var changed = false;
             var changedStates = [];
             (patches || []).forEach(function (patch) {

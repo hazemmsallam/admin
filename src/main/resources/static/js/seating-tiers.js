@@ -46,19 +46,36 @@ function radialBand(points){
     return {cx,cy,inner,outer,sweep,aisleCount,aisleWidth};
 }
 
+// Editor rotations are local. Saved polygons and their facing are world-space.
+// Start at the two front corners, even if a rectangle's first vertex is at the rear.
+function facingEdges(points,angle){
+    const r=angle*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
+    const depth=p=>p.y*c-p.x*s;
+    let first=0;
+    for(let i=1;i<4;i++){
+        if(depth(points[i])+depth(points[(i+1)%4])<depth(points[first])+depth(points[(first+1)%4]))first=i;
+    }
+    const edge=[...points.slice(first),...points.slice(0,first)];
+    if((edge[1].x-edge[0].x)*c+(edge[1].y-edge[0].y)*s<0)return [edge[1],edge[0],edge[3],edge[2]];
+    return edge;
+}
+
 // The auditorium template supplies *every* row height, independently of sales
 // and chair counts. Keep that surface when a row or the entire bank is empty.
 // Partial overrides and chairs outside the platform keep chair-driven tiers.
-function indoorPlatform(g,config){
-    const {o,points,chairs,tables}=g;
-    const admission=config.mode==='TERRACE';
+function fixedPlatform(g,config,points=g.points){
+    const {o,chairs,tables}=g;
+    const admission=config.mode==='TERRACE'&&o.surfaceUse!=='EMPTY';
+    const orient=admission||!!o.standKey&&!chairs.length;
     const count=Object.keys(config.heights||{}).length;
-    if(!count||count>30||tables.length||!points||!o.points||points.length%2||
-        (points.length===4&&config.angle!==0)||
-        (points.length!==4&&points.length<10)||admission&&(chairs.length||config.angle!==0))return false;
+    if(!count||count>30||tables.length||!points||(!o.points&&!orient)||points.length%2||
+        (points.length===4&&!orient&&config.angle!==0)||
+        (points.length!==4&&points.length<10)||admission&&chairs.length)return false;
     const heights=Array.from({length:count},(_,i)=>config.heights[i+1]);
     if(heights.some((h,i)=>!Number.isInteger(h)||h<0||h>300||i&&h<=heights[i-1]))return false;
-    const n=points.length/2,front=points.slice(0,n),back=points.slice(n).reverse();
+    const n=points.length/2;
+    const outline=n===2&&orient?facingEdges(points,(o.angle||0)+config.angle):points;
+    const front=outline.slice(0,n),back=outline.slice(n).reverse();
     const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     const depth=distance(front[0],back[0]);
     if(depth<count||n>2&&front.some((p,j)=>Math.abs(distance(p,back[j])-depth)>Math.max(2,depth*.025)))return false;
@@ -126,8 +143,10 @@ function indoorPlatform(g,config){
             seat.layoutRotation=seat.rotation??0;
         }
     }
-    const balcony={edges,heights:surface,pitch,admission};
-    Object.assign(g,{tiers,balcony,tierSetting:'INDOOR',tierPlan:config,levels});
+    const tierSetting=config.setting||'INDOOR';
+    if(admission||g.partitioned)g.admissionTreads={edges,heights:surface};
+    if(tierSetting==='INDOOR'||n>2)g.balcony={edges,heights:surface,pitch,admission};
+    Object.assign(g,{tiers,tierSetting,tierPlan:config,levels});
     return true;
 }
 
@@ -135,25 +154,35 @@ function indoorPlatform(g,config){
 // the source seats, their labels, IDs or the layout's floor coordinates.
 function layoutSeatingTiers(g, config, legacyArena=false){
     const {o,chairs,tables}=g;
-    if(config?.setting==='INDOOR'&&(config.mode==='TERRACE'||config.mode==='TIERED')&&indoorPlatform(g,config))return;
-    if(config?.mode==='TERRACE'){
+    const vacant=o.standKey&&!chairs.length&&config?.mode==='TIERED';
+    if(config?.mode==='TERRACE'||vacant){
         const radial=!o.angle&&radialBand(g.points);
-        const count=Object.keys(config.heights||{}).length;
-        if(chairs.length||tables.length||!count||count>30)return;
-        const levels=Array.from({length:count},(_,i)=>({height:config.heights[i+1],blocks:[],seats:0}));
-        if(levels.some(({height:h},i)=>!Number.isInteger(h)||h<0||h>300||i&&h<=levels[i-1].height))return;
-        if(radial&&config.setting==='OUTDOOR'){
-            Object.assign(g,{radial,tierSetting:'OUTDOOR',tierPlan:config,levels});
+        if(radial){
+            // Also provide paired edges for mixed layouts where the full outdoor
+            // theatre renderer cannot be used (e.g. a side wing in a flat hall).
+            const {cx,cy,inner,outer,sweep}=radial;
+            const samples=Math.max(12,Math.ceil(sweep*16));
+            const arc=r=>Array.from({length:samples+1},(_,i)=>{
+                const a=sweep*(i/samples-.5);
+                return {x:cx+r*Math.sin(a),y:cy-r*Math.cos(a)};
+            });
+            if(fixedPlatform(g,config,[...arc(inner),...arc(outer).reverse()]))g.radial=radial;
+        }else{
+            fixedPlatform(g,config);
         }
         return;
     }
+    // Indoor arcs require a physical surface. Older free-form indoor seating
+    // keeps its original row layout even if the boundary resembles a ring.
+    const arc=!o.angle&&(o.standKey||config?.setting==='OUTDOOR')&&radialBand(g.points);
+    if(!arc&&config?.setting==='INDOOR'&&config.mode==='TIERED'&&fixedPlatform(g,config))return;
     if(!chairs.length||tables.length||config?.mode==='FLAT')return;
     const legacy=config?.mode!=='TIERED';
     if(legacy&&(!legacyArena||!o.points))return;
     const facing=legacy?Math.abs(chairs[0].rotation):config.angle;
     if(legacy&&facing!==0&&facing!==180)return;
     const angle=(o.angle||0)+facing;
-    const band=!legacy&&!o.angle&&config.setting==='OUTDOOR'&&radialBand(g.points);
+    const band=!legacy&&arc;
     if(band)g.radial=band;
     const rad=facing*Math.PI/180,c=Math.cos(rad),s=Math.abs(facing)===180?0:Math.sin(rad);
     const rows=new Map();
@@ -194,48 +223,109 @@ function layoutSeatingTiers(g, config, legacyArena=false){
     const a=(o.angle||0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
     const front=Math.abs(angle)===180?1:-1;
     const tiers=[];
-    function platform(u,v,width,depth,height){
+    const heights=levels.map((_,i)=>config.heights?.[i+1]??(config.base+i*config.rise));
+    function world(u,v){
         const dx=c*u-s*v-o.w/2,dy=s*u+c*v-o.h/2;
-        tiers.push({x:o.x+o.w/2+ca*dx-sa*dy,z:o.y+o.h/2+sa*dx+ca*dy,
-            width,depth,height,front,angle:front===1?0:angle});
+        return {x:o.x+o.w/2+ca*dx-sa*dy,y:o.y+o.h/2+sa*dx+ca*dy};
+    }
+    // V2 can bend the seats inside an ordinary rectangular section. Such a
+    // section has no sampled boundary arcs to use as a balcony outline.
+    const runs=!legacy&&!band&&g.points?.length===4&&parallelArcs(levels,pitch);
+    if(runs){
+        g.curvedTreads=[];
+        for(const {start,end} of runs){
+            const lines=levels.map(l=>{
+                const row=l.blocks[0].members.slice(start,end);
+                const a=row[0],b=row.at(-1);
+                return [{u:a.u-a.seat.w*.62,v:a.v},...row,{u:b.u+b.seat.w*.62,v:b.v}];
+            });
+            // Adjacent rows share the very same vertices, including after
+            // integer rounding on save. Keep the actual aisle ends open.
+            const edges=Array.from({length:lines.length+1},(_,i)=>{
+                const prev=lines[i-1],next=lines[i];
+                return (prev||next).map(({u,v},j)=>prev&&next?
+                    world((u+next[j].u)/2,(v+next[j].v)/2):world(u,v+(prev?1:-1)*pitch/2));
+            });
+            g.curvedTreads.push({edges,heights,pitch,setting:config.setting||'INDOOR'});
+            for(const [i,height] of heights.entries()){
+                const mid=lines[i][Math.floor(lines[i].length/2)],p=world(mid.u,mid.v);
+                tiers.push({x:p.x,z:p.y,height,outline:[...edges[i],...edges[i+1].slice().reverse()]});
+            }
+        }
     }
     for(const [i,level] of levels.entries()){
-        const height=config.heights?.[i+1]??(config.base+i*config.rise);
+        const height=heights[i];
         level.height=height;
         for(const {v,members,straight} of level.blocks){
+            for(const {seat} of members){
+                seat.elevation=height;
+                if(!legacy&&!band){
+                    seat.layoutRotation=seat.rotation??0;
+                    seat.rotation=facing;
+                }
+            }
+            if(runs)continue;
             const size=Math.max(...members.map(p=>p.seat.h));
             const depth=legacy?pitch:Math.max(size,pitch||size*1.4);
-            const gaps=members.slice(1).map((m,j)=>m.u-members[j].u).sort((a,b)=>a-b);
-            const normalGap=gaps[Math.floor((gaps.length-1)/2)]||size;
+            const normalGap=columnSpacing(members)||size;
             let left;
             for(const [j,{seat,u,v:y}] of members.entries()){
-                seat.elevation=height;
                 if(band){
                     tiers.push({x:o.x+seat.x+seat.w/2,z:o.y+seat.y+seat.h/2,
                         width:seat.w*1.18,depth,height,angle:seat.rotation,front:-1});
                     continue;
                 }
-                if(!legacy){
-                    seat.layoutRotation=seat.rotation??0;
-                    seat.rotation=facing;
-                }
                 // Curved or hand-adjusted rows follow the chairs. Leave aisles
                 // open even when both sides share one row label.
                 left??=u-seat.w/2;
                 const next=members[j+1];
-                if(!straight||!next||next.u-u>Math.max(seat.w*2.6,normalGap*1.75)){
+                if(!straight||!next||aisleAfter(members[j],next,normalGap)){
                     const right=u+seat.w/2;
-                    platform((left+right)/2,straight?v:y,right-left+(legacy?pitch*.4:seat.w*.24),depth,height);
+                    const p=world((left+right)/2,straight?v:y);
+                    tiers.push({x:p.x,z:p.y,width:right-left+(legacy?pitch*.4:seat.w*.24),
+                        depth,height,front,angle:front===1?0:angle});
                     left=undefined;
                 }
             }
         }
     }
     Object.assign(g,{tiers,tierSetting:config.setting||'INDOOR',tierPlan:config,levels});
-    if(!legacy&&g.tierSetting==='INDOOR'&&o.points&&levels.length>0){
+    if(!legacy&&!band&&g.tierSetting==='INDOOR'&&o.points&&levels.length>0){
         g.balcony=curvedRows(g);
         if(g.balcony)for(const seat of chairs)seat.rotation=seat.layoutRotation;
     }
+}
+
+function columnSpacing(row){
+    const gaps=row.slice(1).map((p,i)=>p.u-row[i].u).sort((a,b)=>a-b);
+    return gaps[Math.floor((gaps.length-1)/2)];
+}
+function aisleAfter(col,next,spacing){
+    return next.u-col.u>Math.max(col.seat.w*2.6,spacing*1.75);
+}
+
+// Only join parallel rows. A staggered block, moved chair or cross aisle
+// must not stretch a tread across empty space. Allow pixel rounding on import.
+function parallelArcs(levels,pitch){
+    if(levels.length<2||levels.some(l=>l.blocks.length!==1||l.blocks[0].straight))return;
+    const first=levels[0].blocks[0].members;
+    if(first.length<3)return;
+    const spacing=columnSpacing(first);
+    const runs=[];
+    let start=0;
+    for(let j=0;j<first.length;j++){
+        const col=first[j],next=first[j+1];
+        if(next&&!aisleAfter(col,next,spacing))continue;
+        runs.push({start,end:j+1});
+        start=j+1;
+    }
+    for(const [i,level] of levels.entries()){
+        const row=level.blocks[0].members;
+        if(row.length!==first.length||i&&level.v-levels[i-1].v>pitch+2)return;
+        if(row.some(({u,v,seat},j)=>Math.abs(u-first[j].u)>1.5||seat.h>pitch+1||
+            Math.abs((v-level.v)-(first[j].v-levels[0].v))>2))return;
+    }
+    return runs;
 }
 
 
@@ -278,4 +368,93 @@ function curvedRows({points,levels,o}){
         heights.splice(empty,0,heights[empty-1]);
     }
     return {pitch:depth/heights.length,edges:Array.from({length:heights.length+1},(_,i)=>edge(i/heights.length)),heights};
+}
+
+// A sales boundary can cut across a step, run along it or follow only part of
+// a curved bank. Paint the intersection with the existing tread faces. Never
+// rebuild a staircase from a smaller section outline or restart the slope.
+function admissionPanels(T,group,zones,keep,theatre=false){
+    const treads=group.admissionTreads;
+    const cells=[];
+    const signed=(a,b,p)=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+    const bounds=points=>{
+        const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+        return {left:Math.min(...xs),right:Math.max(...xs),front:Math.min(...ys),back:Math.max(...ys)};
+    };
+    if(treads){
+        const {edges,heights}=treads;
+        for(const [i,height] of heights.entries()){
+            const a=edges[i],b=edges[i+1];
+            for(let j=1;j<a.length;j++){
+                const quad=[a[j-1],a[j],b[j],b[j-1]];
+                const winding=Math.sign(signed(quad[0],quad[1],quad[2]));
+                if(winding)cells.push({...bounds(quad),quad,winding,height});
+            }
+        }
+    }
+    // Clip one triangle at a time so a concave admission area may intersect
+    // a single tread in two disconnected pieces without bridging the gap.
+    function clip(poly,{quad,winding}){
+        for(let i=0;i<4&&poly.length;i++){
+            const a=quad[i],b=quad[(i+1)%4];
+            const next=[];
+            let p=poly.at(-1),d=signed(a,b,p)*winding;
+            for(const q of poly){
+                const e=signed(a,b,q)*winding;
+                if((d<0)!==(e<0)){
+                    const t=d/(d-e);
+                    next.push({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
+                }
+                if(e>=0)next.push(q);
+                p=q;d=e;
+            }
+            poly=next;
+        }
+        return poly;
+    }
+    return zones.map(zone=>{
+        const {points,color}=zone;
+        const {left,right,front,back}=bounds(points);
+        const cx=(left+right)/2,cy=(front+back)/2;
+        const positions=[];
+        let score=Infinity,anchor,top=0;
+        function paint(poly,height){
+            const level=height+(theatre?1.65:height ? .32 : .76);
+            for(let i=2;i<poly.length;i++){
+                const a=poly[0],b=poly[i-1],c=poly[i];
+                const area=signed(a,b,c);
+                if(Math.abs(area)<1e-7)continue;
+                positions.push(a.x,level,a.y,b.x,level,b.y,c.x,level,c.y);
+                top=Math.max(top,height);
+                // Anchor in the zone even if its bounding centre is an aisle.
+                const p={x:cx,y:cy};
+                const centred=[signed(a,b,p),signed(b,c,p),signed(c,a,p)].every(v=>v*area>=0);
+                const x=centred?cx:(a.x+b.x+c.x)/3,y=centred?cy:(a.y+b.y+c.y)/3;
+                const dist=(x-cx)**2+(y-cy)**2;
+                if(dist<score||dist===score&&height>anchor.height){score=dist;anchor={x,y,height};}
+            }
+        }
+        const outline=points.map(p=>new T.Vector2(p.x,p.y));
+        for(const ids of T.ShapeUtils.triangulateShape(outline,[])){
+            const triangle=ids.map(i=>points[i]);
+            if(!cells.length){paint(triangle,0);continue;}
+            const box=bounds(triangle);
+            for(const cell of cells){
+                if(cell.left>=box.right||cell.right<=box.left||cell.front>=box.back||cell.back<=box.front)continue;
+                paint(clip(triangle,cell),cell.height);
+            }
+        }
+        if(!anchor)return null;
+        const geometry=keep(new T.BufferGeometry());
+        geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+        const material=keep(new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,opacity:.68,
+            depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+        const mesh=new T.Mesh(geometry,material);
+        mesh.renderOrder=2;
+        const edge=new T.LineSegments(keep(new T.EdgesGeometry(geometry)),
+            keep(new T.LineBasicMaterial({color:0xffedc2,transparent:true,opacity:.7,depthWrite:false})));
+        edge.renderOrder=3;
+        mesh.add(edge);
+        return {zone,mesh,anchor,top,width:Math.min(210,(right-left)*.75)};
+    }).filter(Boolean);
 }

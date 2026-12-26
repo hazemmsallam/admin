@@ -880,7 +880,8 @@ export function restoreWingSurfaces(groups){
 // Positions and heights come from the plan. The mesh owns no ticket IDs.
 export function buildBalconies(groups){
     const bands=groups.map(g=>g.balcony).filter(Boolean);
-    if(!bands.length)return null;
+    const curves=groups.flatMap(g=>g.curvedTreads||[]);
+    if(!bands.length&&!curves.length)return null;
     const xyz=[],rgb=[];
     const oak=new T.Color(0xc28b55),walnut=new T.Color(0xb17a49);
     const cap=new T.Color(0xffe5b2),stone=new T.Color(0xe5d4ba);
@@ -907,14 +908,23 @@ export function buildBalconies(groups){
     }
     const tint=new Map(groups.filter(g=>g.balcony?.admission&&g.balcony.edges[0].length>2)
         .map(g=>[g.balcony,new T.Color(g.o.color).lerp(stone,.28)]));
-    for(const band of bands){
+    // Ordinary bent rows share the tread mesh, but never the auditorium's
+    // automatic landings and stair links. An aisle must stay a real gap.
+    const concrete=new T.Color(0x808995),safety=new T.Color(0xffc326);
+    for(const band of [...bands,...curves]){
         const {edges,heights,pitch}=band;
+        const curved=band.setting!=null,outdoor=band.setting==='OUTDOOR';
+        const sideFinish=outdoor?concrete:oak,backFinish=outdoor?concrete:walnut;
         // Only the rectangular gallery has a centre aisle. Sampled arcs use
         // one continuous tread, including when the section sells by quantity.
         const admission=band.admission&&edges[0].length===2;
         for(const [i,height] of heights.entries()){
             const front=edges[i],back=edges[i+1];
-            if(admission){
+            if(curved){
+                const nose=front.map((p,j)=>mix(p,back[j],Math.min(.16,1.5/pitch)));
+                strip(front,nose,height,outdoor?safety:cap);
+                strip(nose,back,height,outdoor?concrete:stone);
+            }else if(admission){
                 // A contrasting tread edge also reads from the rear and from above.
                 const nose=front.map((p,j)=>mix(p,back[j],.12));
                 strip(front,nose,height,walnut);
@@ -933,11 +943,11 @@ export function buildBalconies(groups){
                     }
                     face(l,r,low,height,walnut);
                     quad(l,r,center(back,.52),center(back,.48),height+.15,height+.15,walnut);
-                }else face(front[j-1],front[j],heights[i-1]??0,height,j%3?oak:walnut);
-                if(!i&&height>pitch*.5)rim(front[j-1],front[j],height,height+pitch*.28);
-                if(i===heights.length-1)face(back[j-1],back[j],0,height,walnut);
+                }else face(front[j-1],front[j],heights[i-1]??0,height,curved||j%3?sideFinish:walnut);
+                if(!curved&&!i&&height>pitch*.5)rim(front[j-1],front[j],height,height+pitch*.28);
+                if(i===heights.length-1)face(back[j-1],back[j],0,height,backFinish);
             }
-            for(const side of [0,-1])face(front.at(side),back.at(side),0,height,oak);
+            for(const side of [0,-1])face(front.at(side),back.at(side),0,height,sideFinish);
         }
     }
     const landingFrom=new Map();

@@ -53,6 +53,12 @@ public class HallController {
         this.objectMapper = objectMapper;
     }
 
+    // File-backed templates can be refreshed before the admin is restarted.
+    @ModelAttribute("hallTypesEnabled")
+    public boolean hallTypesEnabled() {
+        return true;
+    }
+
     @GetMapping
     public String list(Model model) {
         model.addAttribute("halls", client.listHalls());
@@ -105,6 +111,7 @@ public class HallController {
         // File-backed templates can be newer than the running admin's DTOs.
         model.addAttribute("tableSalesEnabled", true);
         if (hall.stands() != null) model.addAttribute("standsJson", writeJsonOrEmpty(hall.stands()));
+        if (hall.stadiumDesign() != null) model.addAttribute("stadiumDesign", hall.stadiumDesign().toString());
         model.addAttribute("hallImages", hall.imageUrls());
         model.addAttribute("stageJson", writeJsonOrEmpty(hall.stagePoints()));
         model.addAttribute("sectionsJson", writeJsonOrEmpty(hall.sections()));
@@ -180,6 +187,7 @@ public class HallController {
         HallEditForm form = new HallEditForm();
         form.setName(hall.name());
         form.setAddress(hall.address());
+        form.setHallType(hall.hallType());
         model.addAttribute("hall", form);
         model.addAttribute("id", id);
         return "halls/edit";
@@ -193,7 +201,7 @@ public class HallController {
             return "halls/edit";
         }
         try {
-            client.updateHall(id, new UpdateHallRequest(form.getName(), form.getAddress()));
+            client.updateHall(id, new UpdateHallRequest(form.getName(), form.getAddress(), form.getHallType()));
         } catch (TicketingApiException ex) {
             model.addAttribute("id", id);
             model.addAttribute("error", ex.getMessage());
@@ -325,9 +333,9 @@ public class HallController {
     private CreateHallRequest toCreateRequest(HallForm form) {
         if (!form.isSeated()) {
             return new CreateHallRequest(form.getName(), form.getAddress(), false,
-                    null, null, null, form.getCapacity());
+                    null, null, null, form.getCapacity(), form.getHallType());
         }
         return new CreateHallRequest(form.getName(), form.getAddress(), true,
-                form.getNumRows(), form.getNumColumns(), null, null);
+                form.getNumRows(), form.getNumColumns(), null, null, form.getHallType());
     }
 }

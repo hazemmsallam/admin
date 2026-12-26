@@ -117,10 +117,11 @@
             key: s.id != null ? "section:" + s.id : "sdraft:" + nextDraftKey++,
             id: s.id != null ? s.id : null,
             name: s.name || "Section",
-            mode: s.bookingMode === "GENERAL_ADMISSION" ? "GENERAL_ADMISSION" : "SEATED",
+            mode: s.bookingMode === "EMPTY" ? "EMPTY" : s.bookingMode === "GENERAL_ADMISSION" ? "GENERAL_ADMISSION" : "SEATED",
             currency: s.currency || "JOD",
             capacity: s.capacity != null ? s.capacity : null,
             serviceFeePerTicket: s.serviceFeePerTicket,
+            surfaceKey: s.surfaceKey, additionalSurfaceKeys: s.additionalSurfaceKeys,
             tiering: compatibleTiering(s.bookingMode, s.tiering),
             color: s.color || PALETTE[sections.length % PALETTE.length],
             shapeKind: s.shapeKind || "POLYGON",
@@ -785,7 +786,8 @@
             }
             selection.forEach(function (s) { wantSections[s.key] = 1; });
             sections.forEach(function (s) {
-                if (wantSections[s.key]) {
+                // A seat or table drag must not pull a zone off its physical stand.
+                if (wantSections[s.key] && !s.surfaceKey) {
                     out.sections.push({ key: s.key, pts: s.points.map(function (p) { return [p[0], p[1]]; }) });
                 }
             });
@@ -1228,6 +1230,7 @@
         inspector.classList.remove("hidden");
         inName.value = selected.name || "";
         inMode.value = selected.mode;
+        inMode.disabled = selected.mode === "EMPTY";
         inCurrency.value = selected.currency || "";
         inCapacity.value = selected.capacity != null ? selected.capacity : "";
         inColor.value = toHex(selected.color);
@@ -1529,15 +1532,17 @@
 
     // Moves every selected section by (dx,dy), and any seats/tables grouped with them.
     function nudgeSelection(dx, dy) {
-        var candidates = selection.map(function (section) {
-            return { points: section.points.map(function (p) { return [p[0] + dx, p[1] + dy]; }) };
-        });
-        if (sectionsOverlap(candidates, sections.filter(function (section) { return !isSel(section); }))) {
+        var plan = window.HallSeatEditor.planSectionMove(sections, selection);
+        var candidates = plan.footprints(dx, dy);
+        if (candidates.some(item => item.points.some(([x, y]) => x < 0 || y < 0))) return;
+        if (sectionsOverlap(candidates, plan.fixed)) {
             setStatus("Sections cannot overlap.");
             return;
         }
-        selection.forEach(function (section, index) { section.points = candidates[index].points; });
-        applyBaseline(groupedBaseline(selection), dx, dy, false);
+        var base = groupedBaseline(plan.movers);
+        plan.apply(dx, dy);
+        ensureSectionsFit(candidates);
+        applyBaseline(base, dx, dy, false);
         renderAll();
         markDirty();
     }
@@ -1950,11 +1955,10 @@
         // Clicking an unselected section selects it (expanding to its group); keep an existing
         // multi-selection intact if this section is already part of it.
         else if (!isSel(s) || (soloKey && soloKey !== s.key)) { soloKey = null; select(s); }
-        var movers = selection.slice();
-        var box = selectionBounds(movers, [], []);
+        var plan = window.HallSeatEditor.planSectionMove(sections, selection);
+        var movers = plan.movers;
+        var box = selectionBounds(plan.footprints(0, 0), [], []);
         var targets = alignmentTargets(movers);
-        var fixed = sections.filter(function (section) { return movers.indexOf(section) === -1; })
-            .map(function (section) { return { points: section.points }; });
         var addedLeft = 0;
         var rect = canvas.getBoundingClientRect();
         var toleranceX = 7 * (parseInt(canvas.dataset.w, 10) || 900) / Math.max(1, rect.width);
@@ -1962,7 +1966,6 @@
         var unitsX = toleranceX / 7, unitsY = toleranceY / 7;
         var shell = canvas.parentElement;
         var scrollX = shell.scrollLeft, scrollY = shell.scrollTop;
-        var orig = movers.map(function (m) { return { s: m, pts: m.points.map(function (p) { return [p[0], p[1]]; }) }; });
         var base = groupedBaseline(movers, { carrySectionSeats: true });
         var minX = Math.min(box.minX, ...base.seats.map(function (q) { return q.x; }),
             ...base.tables.map(function (q) { return q.x; }));
@@ -1973,7 +1976,7 @@
             var dx = (ev.clientX - e.clientX + shell.scrollLeft - scrollX) * unitsX;
             var dy = (ev.clientY - e.clientY + shell.scrollTop - scrollY) * unitsY;
             activeGuides = {};
-            var match = ev.altKey ? null : snapSharedEdge(orig, fixed, dx, dy, toleranceX, toleranceY);
+            var match = ev.altKey ? null : snapSharedEdge(plan.outlines, plan.fixed, dx, dy, toleranceX, toleranceY);
             if (match) {
                 dx = match.dx;
                 dy = match.dy;
@@ -1982,17 +1985,12 @@
                 dx = snapAxis("x", [(box.minX + box.maxX) / 2, box.minX, box.maxX], dx, targets, ev.altKey);
                 dy = snapAxis("y", [(box.minY + box.maxY) / 2, box.minY, box.maxY], dy, targets, ev.altKey);
             }
-            var nextY = Math.max(dy, -minY);
-            if (nextY !== dy) { activeGuides = {}; }
-            dy = nextY;
-            var candidates = orig.map(function (item) {
-                return { points: item.pts.map(function (pt) {
-                    return [Math.round(pt[0] + dx + addedLeft), Math.round(pt[1] + dy)];
-                }) };
-            });
-            if (sectionsOverlap(candidates, sections.filter(function (section) {
-                return movers.indexOf(section) === -1;
-            }))) {
+            // Seats use whole pixels. Round the movement once, never the individual
+            // vertices of a curved stand or the cut between two sales polygons.
+            dx = Math.round(dx);
+            dy = Math.round(dy);
+            if (dy < -minY) { activeGuides = {}; dy = Math.ceil(-minY); }
+            if (sectionsOverlap(plan.footprints(dx, dy), plan.fixed)) {
                 clearGuides();
                 setStatus("Sections cannot overlap.");
                 return;
@@ -2011,12 +2009,8 @@
                 activeGuides.edge = activeGuides.edge.map(function (pt) { return [pt[0] + addedLeft, pt[1]]; });
             }
             last.dx = dx + addedLeft; last.dy = dy;
-            orig.forEach(function (o) {
-                o.s.points = o.pts.map(function (pt) {
-                    return [Math.round(pt[0] + last.dx), Math.round(pt[1] + dy)];
-                });
-            });
-            ensureSectionsFit(movers);
+            plan.apply(last.dx, last.dy);
+            ensureSectionsFit(plan.footprints(last.dx, last.dy));
             applyBaseline(base, last.dx, dy, true);
             renderAll();
         }
@@ -2037,14 +2031,15 @@
     // so a drag/nudge can set absolute = start + delta without drift.
     function groupedBaseline(movingSections, options) {
         var out = { seats: [], tables: [] };
+        const surfaces = new Set(movingSections.map(s => s.surfaceKey).filter(Boolean));
         // While drilled into a single member (Alt+click), it moves alone — the rest of its group
         // stays put, which is the whole point of editing one item inside a group.
-        if (!window.HallSeatEditor || soloKey) { return out; }
-        if (!window.SeatBoundsOverride) {
-            if (!options || !options.carrySectionSeats) { return out; }
+        if (!window.HallSeatEditor || (soloKey && !surfaces.size)) { return out; }
+        if (!window.SeatBoundsOverride || soloKey) {
+            if (!options?.carrySectionSeats && !surfaces.size) { return out; }
             var keys = new Set(movingSections.map(function (section) { return section.key; }));
             out.seats = window.HallSeatEditor.getState().seats.filter(function (seat) {
-                return keys.has(seat.sectionKey);
+                return surfaces.has(seat.standKey) || keys.has(seat.sectionKey);
             });
             return out;
         }
@@ -2061,7 +2056,7 @@
         (state.tables || []).forEach(function (t) { if (t.selected) { tableKeys[t.key] = 1; } });
         var sectionKeys = new Set(movingSections.map(function (section) { return section.key; }));
         (state.seats || []).forEach(function (q) {
-            if (seatKeys[q.key] || sectionKeys.has(q.sectionKey)) {
+            if (seatKeys[q.key] || sectionKeys.has(q.sectionKey) || surfaces.has(q.standKey)) {
                 out.seats.push(q);
             }
         });
@@ -2402,6 +2397,7 @@
                     currency: s.currency || null,
                     capacity: s.mode === "GENERAL_ADMISSION" ? s.capacity : null,
                     serviceFeePerTicket: s.serviceFeePerTicket,
+                    surfaceKey: s.surfaceKey, additionalSurfaceKeys: s.additionalSurfaceKeys,
                     tiering: compatibleTiering(s.mode, s.tiering),
                     shapeKind: s.shapeKind || "POLYGON",
                     points: s.points.map(function (p) { return { x: p[0], y: p[1] }; }),
@@ -2423,12 +2419,13 @@
                     key: id != null ? "section:" + id : "sdraft:" + nextDraftKey++,
                     id: id,
                     name: item.name,
-                    mode: item.bookingMode === "GENERAL_ADMISSION"
+                    mode: item.bookingMode === "EMPTY" ? "EMPTY" : item.bookingMode === "GENERAL_ADMISSION"
                         ? "GENERAL_ADMISSION"
                         : "SEATED",
                     currency: item.currency || "JOD",
                     capacity: item.capacity != null ? Number(item.capacity) : null,
                     serviceFeePerTicket: item.serviceFeePerTicket,
+                    surfaceKey: item.surfaceKey, additionalSurfaceKeys: item.additionalSurfaceKeys,
                     tiering: structuredClone(compatibleTiering(item.bookingMode, item.tiering)),
                     color: item.color || PALETTE[index % PALETTE.length],
                     shapeKind: item.shapeKind || "POLYGON",
@@ -2480,6 +2477,7 @@
                 return {
                     key: s.key, id: s.id, name: s.name, mode: s.mode,
                     currency: s.currency, capacity: s.capacity,
+                    surfaceKey: s.surfaceKey, additionalSurfaceKeys: s.additionalSurfaceKeys,
                     tiering: compatibleTiering(s.mode, s.tiering),
                     color: s.color, points: s.points.map(function (p) { return { x: p[0], y: p[1] }; })
                 };

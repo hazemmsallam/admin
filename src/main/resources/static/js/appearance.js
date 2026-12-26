@@ -15,8 +15,14 @@ export function sameProfile(a,b) {
 // Mirror the mobile v1 bridge. Keep layout IDs and tier settings, omit commercial data.
 export function venueLayout(hall, appearance) {
     const tiers = {}, members = new Map(), tables = [], standSeats = new Map();
-    const sections = (hall.sections ?? []).map(s => {
+    // A single GA section carries its own steps. Split zones share a stand.
+    const admissionSurfaces = new Map();
+    const sections = (hall.sections ?? []).filter(s=>s.bookingMode!=="EMPTY").map(s => {
         const clientKey = 'section:' + s.id;
+        if (s.bookingMode === 'GENERAL_ADMISSION' && s.surfaceKey) {
+            if (!admissionSurfaces.has(s.surfaceKey)) admissionSurfaces.set(s.surfaceKey, []);
+            admissionSurfaces.get(s.surfaceKey).push(s.id);
+        }
         const tier = s.tiering;
         if (tier && tier.mode !== 'AUTO' && (s.bookingMode === 'SEATED' || tier.mode === 'TERRACE')) {
             tiers[clientKey] = tier;
@@ -24,7 +30,7 @@ export function venueLayout(hall, appearance) {
         return {clientKey, name:(s.name ?? '').trim(), color:s.color ?? '#507bb8', points:s.points ?? []};
     });
     const seats = (hall.seats ?? []).map(s => {
-        if (s.standKey) {
+        if (s.standKey && !hall.stands?.some(p=>p.key===s.standKey&&p.type==="FLAT")) {
             if (!standSeats.has(s.standKey)) standSeats.set(s.standKey, []);
             standSeats.get(s.standKey).push(s.id);
         }
@@ -56,11 +62,23 @@ export function venueLayout(hall, appearance) {
         });
     }
     const viewerData = {sections:tiers, appearance};
-    if (hall.stands?.length) viewerData.stands = hall.stands.map(stand => ({
-        ...stand, seatIds:(standSeats.get(stand.key) ?? []).sort((a,b) => a-b)
+    const stands = (hall.stands ?? []).filter(s => admissionSurfaces.get(s.key)?.length !== 1 ||
+        hall.sections.some(zone=>zone.surfaceKey===s.key&&JSON.stringify(zone.points)!==JSON.stringify(s.points)));
+    if (stands.length) viewerData.stands = stands.map(stand => ({
+        ...stand, seatIds:(standSeats.get(stand.key) ?? []).sort((a,b) => a-b),
+        ...(admissionSurfaces.has(stand.key) ? {admissionSectionIds:admissionSurfaces.get(stand.key)} : {})
     }));
+    // As on the phone, the adverts travel on the first stand that is still in the list,
+    // and on the first section of a stadium that is general admission alone.
+    const carrier = stands.length ? viewerData.stands[0] : sections[0];
+    if (carrier && hall.stadiumMedia) carrier.stadiumMedia = hall.stadiumMedia;
+    // A stadium from the stadium builder is drawn from its choices. They travel with the first section.
+    if (hall.stadiumDesign && sections.length) {
+        sections[0].stadiumDesign = hall.stadiumDesign;
+        if (hall.stadiumMedia) sections[0].stadiumMedia = hall.stadiumMedia;
+    }
     layoutObjects.push({objectType:'SEATING_TIERS', layoutWidth:0, layoutDepth:0, viewerData});
-    return {venueStyle:hall.venueStyle ?? 'GOLD-GOLD', layoutWidth:hall.layoutWidth ?? 900,
+    return {rendererKey:hall.rendererKey, rendererVersion:hall.rendererVersion, architectureTemplate:hall.architectureTemplate, venueStyle:hall.venueStyle ?? 'GOLD-GOLD', layoutWidth:hall.layoutWidth ?? 900,
         layoutHeight:hall.layoutHeight ?? 600, stagePoints:hall.stagePoints ?? [], sections, seats, tables, layoutObjects};
 }
 
@@ -111,8 +129,8 @@ function preview(hall) {
             failed();
         }
     }
-    import(host.dataset.module).then(module => {
-        openVenue = module.openVenue;
+    import(host.dataset.module).then(async module => {
+        openVenue = module.prepareVenue ? await module.prepareVenue(venueLayout(hall, pending)) : module.openVenue;
         render();
     }).catch(failed);
     window.addEventListener('pagehide', release);
@@ -126,7 +144,13 @@ function preview(hall) {
 
 function start(form) {
     let data = JSON.parse(byId('appearanceData').textContent);
-    const updatePreview = preview(JSON.parse(byId('hallData').textContent));
+    const hall = JSON.parse(byId('hallData').textContent);
+    if (byId('stadiumData')) {
+        hall.stadiumMedia = JSON.parse(byId('stadiumData').textContent);
+        const url = hall.stadiumMedia.mp4Url;
+        if (url?.startsWith('/uploads/stadium-')) hall.stadiumMedia.mp4Url = location.pathname + '/stadium-media/' + url.split('/').pop();
+    }
+    const updatePreview = preview(hall);
     const eventScope = form.dataset.event === 'true';
     const save = byId('saveAppearance'), reset = byId('resetAppearance'), undo = byId('undoAppearance');
     const status = byId('appearanceStatus');

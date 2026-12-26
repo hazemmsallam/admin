@@ -101,9 +101,36 @@
             </div>
         </form>
     </div>
+    <script th:if="${stadiumMedia != null}" type="application/json" id="stadiumData" th:inline="javascript">[[${stadiumMedia}]]</script>
+    <form th:if="${stadiumMedia != null and !eventScope}" class="card" id="stadiumAds" dir="rtl" style="margin-top:22px;padding:20px">
+        <h2>إعلانات الستاد · Stadium ads</h2>
+        <p>الإعلانات لكل الفعاليات المرتبطة بهذا التصميم. ارفع حتى ٤ صور أفقية. تظل الصور على اللوحات الجانبية أثناء تشغيل الفيديو.</p>
+        <div id="adList" style="display:flex;gap:16px;flex-wrap:wrap;margin:14px 0"></div>
+        <input type="file" id="adFiles" multiple="multiple" accept="image/jpeg,image/png,image/webp"/>
+        <p><label>مصدر شاشة الملعب
+            <select id="adSource">
+                <option value="image">صور الإعلانات</option>
+                <option value="upload">رفع فيديو MP4</option>
+                <option value="link">رابط MP4 مباشر</option>
+                <option value="youtube">YouTube</option>
+            </select>
+        </label></p>
+        <p id="uploadRow" hidden><label>فيديو MP4 حتى 30 ميغا، يفضّل H.264
+            <input type="file" accept="video/mp4,.mp4" id="adUpload"/>
+        </label><span id="adCurrent"></span></p>
+        <p id="linkRow" hidden><label>رابط HTTPS مباشر يدعم CORS
+            <input type="url" dir="ltr" id="adLink" placeholder="https://example.com/video.mp4" style="width:100%"/>
+        </label></p>
+        <p id="youtubeRow"><label>رابط فيديو YouTube يسمح بالتضمين
+            <input type="url" dir="ltr" id="adVideo" placeholder="https://www.youtube.com/watch?v=…" style="width:100%"/>
+        </label></p>
+        <button type="submit" class="btn">حفظ الإعلانات وتحديث المعاينة</button>
+        <output role="status" id="adStatus"></output>
+    </form>
+    <script th:if="${stadiumMedia != null and !eventScope}" defer="defer" th:src="@{/js/stadium-ads.js}"></script>
     <script type="application/json" id="appearanceData" th:inline="javascript">[[${appearance}]]</script>
     <script type="application/json" id="hallData" th:inline="javascript">[[${hall}]]</script>
-    <script type="module" th:src="@{/js/appearance.js(v=3)}"></script>
+    <script type="module" th:src="@{/js/appearance.js(v=11)}"></script>
 </main>
 </body>
 </html>

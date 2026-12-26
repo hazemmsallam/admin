@@ -333,7 +333,30 @@ const Amphitheatre = (() => {
         return c;
     }
 
-    return {defaults, generate, infer, seatLabel};
+    // Single surfaces share the template's arc and aisle math, without its stage or inventory.
+    function surfaceOutline(inner, degrees, depth, rows) {
+        integer(inner,80,1500,'Inner radius');
+        integer(degrees,60,180,'Arc angle');
+        integer(depth,18,48,'Row depth');
+        integer(rows,1,30,'Levels');
+        return outline({aisleCount:0,aisleWidth:18},(a,r)=>({x:r*Math.sin(a),y:-r*Math.cos(a)}),
+            degrees*Math.PI/180,inner,inner+depth*rows);
+    }
+
+    function surfaceSeats(ring, rows, count, name) {
+        const {inner,outer,cx,cy,sweep,aisleCount,aisleWidth}=ring;
+        const c={...defaults(),rowOrigin:1,aisleCount,aisleWidth};
+        const offset=ring.offset||0;
+        const polar=(a,r)=>({x:cx+r*Math.sin(a+offset),y:cy-r*Math.cos(a+offset)});
+        const seats=[];
+        for(let i=0;i<rows;i++)addRow(c,polar,sweep,{name},seats,
+            inner+(i+.5)*(outer-inner)/rows,i+1,count);
+        if(offset)for(const seat of seats)
+            seat.rotationDegrees=(seat.rotationDegrees+Math.round(offset*180/Math.PI)+540)%360-180;
+        return seats;
+    }
+
+    return {defaults, generate, infer, seatLabel, surfaceOutline, surfaceSeats};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Amphitheatre;

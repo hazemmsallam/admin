@@ -1,6 +1,7 @@
 package com.eventticketing.admin.web.form;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 /** Hall creation form. A seated hall can start empty or with a generated grid; non-seated halls use capacity. */
@@ -11,6 +12,9 @@ public class HallForm {
     private String name;
 
     private String address;
+
+    @Pattern(regexp = "REGULAR|AMPHITHEATER|STADIUM", message = "Choose a hall type.")
+    private String hallType = "REGULAR";
 
     private boolean seated;
 

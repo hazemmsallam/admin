@@ -6,13 +6,13 @@
     <meta name="_csrf" th:content="${_csrf?.token}"/>
     <meta name="_csrf_header" th:content="${_csrf?.headerName}"/>
     <title th:text="${title} + ' · Ticketing Admin'">Ticketing Admin</title>
-    <link rel="stylesheet" th:href="@{/css/app.css(v=11)}"/>
+    <link rel="stylesheet" th:href="@{/css/app.css(v=12)}"/>
     <link rel="stylesheet" th:href="@{/css/workspace.css(v=4)}"/>
     <link rel="stylesheet" th:href="@{/css/activity.css(v=1)}"/>
     <link rel="stylesheet" th:href="@{/css/admin-language.css(v=1)}"/>
     <script th:src="@{/js/admin-language.js(v=1)}"></script>
     <script defer th:src="@{/js/i18n/common-ar.js(v=1)}"></script>
-    <script defer th:if="${title == 'Halls' or title == 'Hall' or title == 'New hall' or title == 'Edit hall'}" th:src="@{/js/i18n/halls-ar.js(v=2)}"></script>
+    <script defer th:if="${title == 'Halls' or title == 'Hall' or title == 'New hall' or title == 'Edit hall'}" th:src="@{/js/i18n/halls-ar.js(v=6)}"></script>
     <script defer th:if="${title == 'Event' or title == 'Events' or title == 'Pricing' or title == 'Table sales' or title == 'Ticket inventory' or title == 'Organizer' or title == 'Organizers' or title == 'Appearance'}" th:src="@{/js/i18n/events-ar.js(v=1)}"></script>
     <script defer th:if="${title == 'Bookings and payments' or title == 'Live bookings' or title == 'Booking activity'}" th:src="@{/js/i18n/bookings-ar.js(v=1)}"></script>
     <script th:src="@{/js/section-identity.js(v=1)}"></script>

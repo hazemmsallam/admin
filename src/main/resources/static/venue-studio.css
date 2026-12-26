@@ -63,20 +63,76 @@ aside{border-left:1px solid var(--line)}#inspector,#layers{padding:18px}#layers{
 #inspector .stand-summary,#view #side3 .stand-summary{display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:12px 0 0;line-height:1.55;color:#605c77;font-size:12px}
 .stand-summary b{font-size:14px;color:#372977}
 .stand-summary .icon{width:32px;height:32px;color:var(--accent)}
-.stand-options summary{cursor:pointer;font-weight:600;color:#514286;font-size:12px;margin-top:12px}
+.stand-options summary,.zone-picker summary{cursor:pointer;font-weight:600;color:#514286;font-size:12px;margin-top:12px}
 .stand-options .border{width:100%;font-size:12px;padding:7px 6px}
 .stand-flip{margin-top:12px}
+#inspector .stadium-peers{display:block;width:100%;height:auto;min-height:38px;margin-top:8px;padding:8px 10px;font-size:12px;line-height:1.45;text-align:start;white-space:normal;color:#5032c7}
 .stand-heights label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px}
 .stand-heights input{width:72px;margin:0}
 #view #side3 .stand-options p{color:#555e75}
 .zone-picker .zone-count{font-size:13px;color:#5138bc;justify-content:space-between;background:#f0ecff;padding:4px 10px;border-radius:8px;margin:12px 0}
 .zone-picker .zone-count button{font-size:12px}
 .zone-picker .row label:last-child{flex:0 0 55px}
+.zone-picker .row.ga-quantities label:last-child{flex:1 1 0}
+.zone-picker .ga-quantities{align-items:flex-end;padding-bottom:10px;border-bottom:1px solid #e3e7f1}
 .zone-picker input[type=color]{cursor:pointer;padding:3px}
 .zone-picker h4{margin:18px 0 8px}
 .zone-picker [data-zone]{width:100%;padding:9px 6px;justify-content:flex-start;font-size:13px}
-.zone-picker [data-zone] span{overflow-wrap:anywhere;text-align:left}
-.zone-picker [data-zone] b{margin-left:auto}
+.zone-picker [data-zone] span{overflow-wrap:anywhere;text-align:start}
+.zone-picker [data-zone] b{margin-inline-start:auto}
 .zone-picker [data-zone] .dot{flex:none}
 #view #side3 .zone-picker p{color:#555e75}
 @media(max-height:835px){nav button{padding-block:7px;margin:0}nav hr{margin:6px 0}}
+
+/* Geometry selection and the contextual inventory form are shared by 2D and 3D. */
+.surface-types{display:grid;gap:7px;margin-block:12px}
+.surface-types button,.surface-empty{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:9px}
+.surface-types button{height:auto;border:1px solid #dce1ef;justify-content:flex-start;text-align:start}
+.surface-types button[aria-pressed=true]{background:#f0edff;border-color:#6145db;color:#5134c2}
+.surface-types .icon,.surface-empty .icon{width:20px;height:20px;color:#6347d9}
+.surface-empty{background:#f3f5fc;color:#535c79;margin-top:10px}
+.surface-add,.surface-form{width:100%;margin-block:9px}
+.surface-form{padding:10px;border:1px solid #ddd7fc;border-radius:10px;background:#faf9ff}
+.surface-form .row{margin-top:12px}
+
+/* Keep editing and layer navigation in the same place in both views. */
+#panelSwitch{display:flex;gap:4px;padding:10px;background:white;position:sticky;top:0;z-index:3;border-bottom:1px solid var(--line)}
+#panelSwitch button{flex:1;color:#58647a}
+#panelSwitch button[aria-pressed=true]{background:#efecff;color:#5032c7}
+#properties [hidden],#view #side3 [hidden]{display:none!important}
+#layers{border-top:0}
+#layers h4:not(:first-child){margin-top:20px}
+#layers button span:not(.dot,.space,.muted){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#layers .muted{flex-shrink:0}
+#inspector .studio-fold{border-top:1px solid var(--line);margin-top:12px}
+#inspector .studio-fold>summary{padding:13px 0 5px;font-size:13px;font-weight:600;cursor:pointer;color:#3e4860}
+#inspector .studio-fold[open]>summary{color:#5032c7;padding-bottom:12px}
+#templatePicker{width:min(360px,92vw);border:none;border-radius:18px;padding:20px;background:white;color:#20283a;box-shadow:0 18px 60px #151a3926}
+#templatePicker::backdrop{background:#13112f55}
+#templatePicker>.border{width:100%;justify-content:flex-start;margin-top:12px;height:52px}
+#templatePicker i{color:var(--accent)}
+
+#inspector .footprints,#view #side3 #inspector .footprints{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}
+.footprints button{flex-direction:column;padding:8px 2px;font-size:11px;border:1px solid var(--line);min-height:62px}
+.footprints svg{width:25px;height:22px;stroke:currentColor;stroke-width:1.4;fill:#8b72ff1a}
+.footprints button[aria-pressed=true]{color:#5433d7;background:#f2eeff;border-color:#8668ee}
+.section-list button{width:100%;justify-content:start;padding:9px 4px;border-bottom:1px solid var(--line)}
+.section-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.section-list i{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+.child-layers{margin-inline-start:12px;padding-inline-start:7px;border-inline-start:1px solid var(--line)}
+.child-layers:empty{display:none}
+
+.architecture-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#inspector .architecture-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:auto;min-height:72px;padding:6px 2px;white-space:normal;border:1px solid #dce0ed;border-radius:9px;background:#fff;color:#475569;font-size:11px}
+#inspector .architecture-grid button[aria-pressed=true]{background:#f1efff;color:#563bd8;border-color:currentColor}
+#inspector .architecture-grid button:hover{border-color:#7964de}
+#inspector .architecture-grid svg{height:36px;width:72px;stroke:currentColor;fill:currentColor;fill-opacity:.08;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+
+
+#templatePicker button[hidden]{display:none!important}
+
+#view.stadium-preview .posterBar,#view.stadium-preview #editMode3,#view.stadium-preview #finishStyle3{display:none}
+#view .stadiumFields{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin:0 0 10px}
+#view .stadiumFields label{display:flex;gap:6px;align-items:center}
+#view .stadiumFields input{margin:0;width:230px}#view .stadiumFields input[type=number]{width:90px}
+#view .stadiumFields button{background:#6047d9;color:white}

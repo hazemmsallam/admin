@@ -1,6 +1,6 @@
 // Normalize optional 3D settings for V2, imported JSON and cache comparison.
 // AUTO is an explicit reset on save. Old layouts have no tiering field at all.
-function studioTiering(value, at='Section'){
+function studioTiering(value, at='Section', hasSurface=false){
     if(value==null)return undefined;
     const {mode,angle,rise,base}=value;
     if(mode==='FLAT'||mode==='AUTO')return {mode};
@@ -18,7 +18,7 @@ function studioTiering(value, at='Section'){
     }
     if(mode==='TERRACE'){
         const n=Object.keys(heights).length;
-        if((setting==='INDOOR'?angle!==0:Math.abs(angle)!==180)||n<1||n>30||
+        if((!hasSurface&&(setting==='INDOOR'?angle!==0:Math.abs(angle)!==180))||n<1||n>30||
             Object.keys(heights).some((key,i)=>+key!==i+1||i>0&&heights[key]<=heights[i]))
             throw Error(at+' needs 1–30 ascending terrace levels.');
     }
@@ -33,6 +33,76 @@ function studioAssignment({assignmentBlock,assignmentPosition},at='Seat'){
     if((assignmentBlock===0&&assignmentPosition===0)||(valid(assignmentBlock)&&valid(assignmentPosition)))
         return {assignmentBlock,assignmentPosition};
     throw Error(at+' needs an assignment block and position from 1 to 5,000 or two zeros to reset.');
+}
+
+// Split the original footprint in local coordinates. Both neighbours reuse the
+// same divider vertices, including fractional intersections on sloped edges.
+function studioSplitAdmission(path,axis,cuts){
+    if(!['x','y'].includes(axis)||!Array.isArray(cuts)||!cuts.length||
+        cuts.some((n,i)=>!Number.isFinite(n)||n<=(cuts[i-1]??0)||n>=1))
+        throw Error('Keep all dividers in order inside the surface.');
+    const ring=typeof radialBand==='function'&&radialBand(path);
+    if(ring&&axis==='y'){
+        // Follow the curve between the two original rims. Keep exit notches
+        // only on the outer edge and preserve the exact footprint at both ends.
+        const {cx,cy,inner,outer}=ring;
+        const middle=path.findIndex(p=>Math.abs(Math.hypot(p.x-cx,p.y-cy)-inner)<.01);
+        const rims=cuts.map(n=>{
+            const r=outer-(outer-inner)*n;
+            if(outer-r<=4&&ring.aisleCount)throw Error('Move the divider clear of the exits.');
+            return path.slice(middle).reverse().map(p=>({x:cx+(p.x-cx)*r/inner,y:cy+(p.y-cy)*r/inner}));
+        });
+        rims.unshift(path.slice(0,middle));
+        rims.push(path.slice(middle).reverse());
+        return rims.slice(1).map((rim,i)=>rims[i].concat(rim.slice().reverse()));
+    }
+    const coordinates=path.map(p=>p[axis]),start=Math.min(...coordinates),span=Math.max(...coordinates)-start;
+    const zones=[];
+    let remaining=path;
+    for(const fraction of cuts){
+        const a=ring?(fraction-.5)*ring.sweep:0;
+        const side=p=>ring?(p.x-ring.cx)*Math.cos(a)+(p.y-ring.cy)*Math.sin(a):p[axis]-start-span*fraction;
+        const left=[],right=[];
+        let crossings=0;
+        for(let i=0;i<remaining.length;i++){
+            const p=remaining[i],q=remaining[(i+1)%remaining.length],u=side(p),v=side(q);
+            if(u<=1e-8)left.push(p);
+            if(u>=-1e-8)right.push(p);
+            if((u< -1e-8&&v>1e-8)||(u>1e-8&&v< -1e-8)){
+                const t=u/(u-v),meet={x:p.x+t*(q.x-p.x),y:p.y+t*(q.y-p.y)};
+                left.push(meet);right.push(meet);crossings++;
+            }
+        }
+        if(crossings>2||left.length<3||right.length<3)
+            throw Error('This divider creates a disconnected area. Move it or change direction.');
+        zones.push(left);
+        remaining=right;
+    }
+    return [...zones,remaining];
+}
+
+// Recover editable dividers only if they reproduce every vertex. Unrecognised
+// outlines (e.g. aisles or a rotated import) stay intact as custom polygons.
+function studioAdmissionDividers(o){
+    const path=o.points.map(([u,v])=>({x:u*o.w,y:v*o.h}));
+    const ring=typeof radialBand==='function'&&radialBand(path);
+    for(const axis of ['x','y']){
+        const coordinate=p=>!ring?p[axis]/(axis==='x'?o.w:o.h):
+            axis==='x' ? .5+Math.atan2(p.x-ring.cx,ring.cy-p.y)/ring.sweep:
+            (ring.outer-Math.hypot(p.x-ring.cx,p.y-ring.cy))/(ring.outer-ring.inner);
+        const ordered=o.admissionZones.map(zone=>({zone,end:Math.max(...zone.points.map(coordinate))}))
+            .sort((a,b)=>a.end-b.end);
+        const cuts=ordered.slice(0,-1).map(item=>item.end);
+        let result;
+        try{result=studioSplitAdmission(path,axis,cuts);}catch{continue;}
+        if(result.every((polygon,i)=>{
+            const actual=ordered[i].zone.points;
+            return polygon.length===actual.length&&polygon.every((p,k)=>Math.hypot(p.x-actual[k].x,p.y-actual[k].y)<1e-6);
+        })){
+            o.admissionAxis=axis;o.admissionCuts=cuts;o.admissionZones=ordered.map(item=>item.zone);
+            return;
+        }
+    }
 }
 
 // Load explicit geometry, not a best-guess grid. Original slots survive moves and renames.
@@ -53,19 +123,64 @@ function studioFromHall(layout){
     const groups=layout.sections.map((section,i)=>({section,i,seats:[],tables:[]}));
     const stands=new Map();
     for(const stand of layout.stands||[]){
-        if(!stand.key||stands.has(stand.key)||!Array.isArray(stand.points)||stand.points.length<3||stand.tiering?.mode!=='TIERED')
+        if(!stand.key||stands.has(stand.key)||!Array.isArray(stand.points)||stand.points.length<3||(stand.type==='FLAT'?stand.tiering?.mode!=='FLAT':stand.tiering?.mode!=='TIERED'))
             throw Error('A stand needs a unique key, outline and seating levels.');
         stands.set(stand.key,{stand,seats:[],sections:new Set()});
     }
-    const loose={seats:[],tables:[]};
+    // Restore physical parents independently from the child editor objects.
+    // Old price-zone stands keep their specialised row and divider controls.
     const lookup=studioSectionLookup(layout.sections);
+    const tableOwners=new Set(layout.layoutObjects.filter(t=>t.tableKey).map(t=>lookup.owner(t)));
+    for(const [key,node] of stands){
+        const owners=groups.filter(g=>g.section.surfaceKey===key);
+        if(owners.length===1&&owners[0].section.additionalSurfaceKeys?.length)continue;
+        const independent=owners.some(({section:s})=>s.bookingMode==='EMPTY'||
+            s.shapeKind&&s.shapeKind!=='POLYGON'&&s.points?.length>=3&&
+                studioSectionShape(s)!==studioSectionShape(node.stand))||
+            new Set(owners.map(g=>g.section.bookingMode)).size>1||
+            owners.length===1&&owners[0].section.bookingMode==='GENERAL_ADMISSION'&&owners[0].section.points?.length>=3&&
+                studioSectionShape(owners[0].section)!==studioSectionShape(node.stand)||
+            owners.some(g=>tableOwners.has(g.section)&&(owners.length>1||
+                studioSectionShape(g.section)!==studioSectionShape(node.stand)));
+        if(!independent)continue;
+        for(const group of owners){
+            if(!(group.section.points?.length>=3))throw Error('Each section needs an outline.');
+            group.parent=node.stand;
+        }
+    }
+    // GA has no seats to discover its parent from. Resolve by surface key, never by name.
+    for(const group of groups){
+        const {surfaceKey,bookingMode}=group.section;
+        if(!surfaceKey||group.parent)continue;
+        const node=stands.get(surfaceKey);
+        if(!node)throw Error('The section references an unknown surface.');
+        if(bookingMode==='GENERAL_ADMISSION'){
+            (node.admission??=[]).push(group);
+            for(const key of group.section.additionalSurfaceKeys??[]){
+                const block=stands.get(key);
+                if(!block||block.admission)throw Error('Invalid shared block.');
+                block.admission=[group];
+            }
+            group.onStand=true;
+        }
+    }
+    // Restore table geometry only when its section owns the entire flat surface.
+    for(const [key,node] of stands){
+        if(node.stand.type!=='FLAT')continue;
+        const owners=groups.filter(g=>g.section.surfaceKey===key);
+        if(owners.length!==1||owners[0].section.bookingMode!=='SEATED'||
+            studioSectionShape(owners[0].section)!==studioSectionShape(node.stand))continue;
+        if(tableOwners.has(owners[0].section))owners[0].flatKey=key;
+    }
+    const loose={seats:[],tables:[]};
     const bySection=new Map(groups.map(g=>[g.section,g]));
     layout.seats.forEach((seat,i)=>{
         const group=bySection.get(lookup.owner(seat));
         const item={...seat,slotKey:'old-seat:'+i};
-        if(seat.standKey){
-            const stand=stands.get(seat.standKey);
-            if(!stand||group?.section.bookingMode!=='SEATED'||seat.tableKey)
+        const standKey=seat.standKey||group?.section.surfaceKey;
+        if(standKey&&!group?.parent&&standKey!==group?.flatKey){
+            const stand=stands.get(standKey);
+            if(!stand||stand.admission||group?.section.bookingMode!=='SEATED'||seat.tableKey)
                 throw Error('Seat '+seat.label+' needs a stand and a seated sales section.');
             stand.sections.add(group);
             stand.seats.push({item,group});
@@ -96,25 +211,66 @@ function studioFromHall(layout){
             owner.tables.push({...t,slotKey});
             return;
         }
-        const group=groups.find(g=>contains(g.section.points||[],x,y));
+        // Drawn tables are floor geometry. A sales outline on a stand never owns a table.
+        const group=groups.find(g=>!g.onStand&&contains(g.section.points||[],x,y));
         const matching=[...groups,loose].filter(g=>t.label&&g.seats.some(s=>s.rowLabel===t.label));
         (group||(matching.length===1?matching[0]:loose)).tables.push({...t,slotKey});
     });
     if(loose.tables.length||loose.seats.length)groups.push(loose);
-    // Reunite the whole stand before computing elevations. The sales section
-    // has no footprint of its own and can cover seats on other stands too.
-    for(const {stand,seats,sections} of stands.values()){
-        if(!seats.length)throw Error('Stand '+stand.name+' has no seats.');
+    // Reunite the whole stand before computing elevations. A sales polygon
+    // can cover part of this surface; the seat keys remain authoritative.
+    for(const {stand,seats,sections,admission} of stands.values()){
+        if(groups.some(g=>g.flatKey===stand.key))continue;
         const o=polygon('section',stand.name,stand.points,{
             standKey:stand.key,tiering:studioTiering(stand.tiering),source:{points:stand.points,bookingMode:'SEATED'},
             imported:true,pattern:'straight',manual:[],zones:[],loose:[]
         });
+        o.surfaceType=stand.type||'TIERED';
+        if(!seats.length){
+            if(stand.type!=='FLAT'&&(!Number.isInteger(stand.steps)||stand.steps<1||stand.steps>30))
+                throw Error('An empty or general admission surface needs 1–30 levels.');
+            o.rows=stand.steps||1;
+            o.count=10;
+            o.surfaceUse=admission?'GENERAL_ADMISSION':'EMPTY';
+            if(admission?.length>1){
+                o.admissionWidth=o.w;o.admissionHeight=o.h;
+                o.admissionZones=admission.map(({section:s,i},j)=>{
+                    if(!(s.points?.length>=3))throw Error('Every admission zone needs an outline.');
+                    const sectionSlot='s'+(j?next++:o.id);
+                    slots.sections[i]=sectionSlot;
+                    return {source:s,name:s.name,sectionSlot,color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#64748b',capacity:s.capacity,
+                        points:s.points.map(p=>({x:p.x-o.x,y:p.y-o.y}))};
+                });
+                studioAdmissionDividers(o);
+                const first=o.admissionZones[0];
+                o.sectionSlot=first.sectionSlot;o.color=first.color;o.admissionName=first.name;
+                o.source={...first.source,points:stand.points,capacity:o.admissionZones.reduce((n,z)=>n+z.capacity,0)};
+                continue;
+            }
+            const s=admission?.[0].section;
+            if(s){
+                o.sectionSlot=slots.sections[admission[0].i]??='s'+o.id;
+                if(s.additionalSurfaceKeys?.length)o.sharedOutline=s.points;
+                o.color=s.color||'#64748b';
+                o.admissionName=s.name;
+            }
+            o.source={...s,bookingMode:'GENERAL_ADMISSION',capacity:s?.capacity??0,points:stand.points};
+            continue;
+        }
         for(const group of [...sections].sort((a,b)=>a.i-b.i)){
             const s=group.section;
             if(!group.zone){
                 const key='s'+(o.zones.length?next++:o.id);
                 slots.sections[group.i]=key;
                 group.zone={key,name:s.name,color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#64748b',source:s};
+                // Store custom geometry in the stand's local frame, preserving the
+                // original server points for identity. Whole-stand zones follow it
+                // implicitly, and a shared fare has no single coordinate frame.
+                if(s.surfaceKey===stand.key&&s.points?.length>=3){
+                    const full=s.points.length===stand.points.length&&s.points.every((p,i)=>
+                        p.x===stand.points[i].x&&p.y===stand.points[i].y);
+                    if(!full)group.zone.points=s.points.map(p=>({x:(p.x-o.x)/o.w,y:(p.y-o.y)/o.h}));
+                }
             }
             o.zones.push(group.zone);
         }
@@ -134,12 +290,26 @@ function studioFromHall(layout){
         const points=bounded?section.points:corners.length?corners:[{x:0,y:0},{x:layout.layoutWidth,y:layout.layoutHeight}];
         const o=polygon('section',section?.name||'Unassigned',points,{
             color:/^#[0-9a-f]{6}$/i.test(section?.color)?section.color:'#64748b',
-            imported:true,unassigned:!section,source:section,manual:[],loose:[],pattern:'rect'
+            imported:true,unassigned:!section,source:section,flatKey:group.flatKey,flatName:stands.get(group.flatKey)?.stand.name,manual:[],loose:[],pattern:'rect'
         });
-        if(section?.tiering!=null&&(section.tiering.mode==='AUTO'||(section.bookingMode==='GENERAL_ADMISSION')===(section.tiering.mode==='TERRACE')))
+        if(!group.parent&&section?.tiering!=null&&(section.tiering.mode==='AUTO'||(section.bookingMode==='GENERAL_ADMISSION')===(section.tiering.mode==='TERRACE')))
             o.tiering=studioTiering(section.tiering);
         if(!bounded)delete o.points;
         if(section)slots.sections[group.i]='s'+o.id;
+        if(group.parent){
+            const parent=group.parent;
+            o.parentKey=parent.key;
+            o.surfaceType=parent.type;
+            o.tiering=studioTiering(parent.tiering);
+            o.rows=parent.steps||1;
+            if(tables.length)o.flatKey=parent.key;
+            else{
+                o.standKey=parent.key;
+                o.admissionName=o.name;
+                o.surfaceUse=section.bookingMode;
+                o.zones=section.bookingMode==='SEATED'?[{key:'s'+o.id,name:o.name,color:o.color,source:section}]:[];
+            }
+        }
         const linked=new Map(),configured=new Map();
         for(const [i,t] of tables.entries()){
             const spec={num:i+1,source:t,shape:t.shape,x:t.layoutX+t.layoutWidth/2-o.x,y:t.layoutY+t.layoutDepth/2-o.y,
@@ -223,9 +393,10 @@ function studioSignature(layout,ignoreIds=false) {
     return JSON.stringify([layout.layoutWidth,layout.layoutHeight,studioSectionShape({points:layout.stagePoints}),
         sorted(layout.sections.map(s=>{
             const signature=[key(s),s.name,s.bookingMode,s.capacity,s.shapeKind,s.color,studioSectionShape(s)];
+            if(s.surfaceKey)signature.push(['surface',s.surfaceKey,...(s.additionalSurfaceKeys??[]).slice().sort()]);
             if(layout.stands?.length||s.tiering?.mode==='TIERED')signature.push(['fee',s.serviceFeePerTicket??1]);
             // Keep old signatures intact when the section uses legacy auto detection.
-            if(s.tiering&&s.tiering.mode!=='AUTO'&&(s.bookingMode==='GENERAL_ADMISSION')===(s.tiering.mode==='TERRACE'))
+            if(!s.surfaceKey&&s.tiering&&s.tiering.mode!=='AUTO'&&(s.bookingMode==='GENERAL_ADMISSION')===(s.tiering.mode==='TERRACE'))
                 signature.push(studioTiering(s.tiering));
             return signature;
         })),
@@ -239,7 +410,7 @@ function studioSignature(layout,ignoreIds=false) {
         })),
         sorted(layout.layoutObjects.map(t=>[t.objectType,t.shape,t.label,t.layoutDepth,t.layoutZ,t.objectHeight,...geometry(t),
             ...(t.tableKey?[t.tableKey,key(lookup.owner(t)),t.guestCapacity,t.sellingMode,t.ticketMode]:[])])),
-        ...(layout.stands?.length?[sorted(layout.stands.map(s=>[s.key,s.name,studioSectionShape(s),studioTiering(s.tiering)]))]:[])]);
+        ...(layout.stands?.length?[sorted(layout.stands.map(s=>[s.key,s.name,studioSectionShape(s),studioTiering(s.tiering),s.type,s.steps]))]:[])]);
 }
 
 function studioItemKey(list,item){
@@ -277,7 +448,7 @@ function linkStudioIds(previous, current, draft, slots) {
         const terrace=item.bookingMode==='GENERAL_ADMISSION'&&(item.tiering?.mode==='TERRACE'||
             old.bookingMode==='GENERAL_ADMISSION'&&item.tiering?.mode==='AUTO');
         const numbered=old.tiering?.mode==='TERRACE'&&item.bookingMode==='SEATED'&&item.tiering?.mode==='TIERED';
-        if(!terrace&&!numbered){
+        if(!terrace&&!numbered&&!item.surfaceKey){
             if(old.capacity!==undefined)item.capacity=old.capacity;
             if(old.bookingMode)item.bookingMode=old.bookingMode;
         }
@@ -301,4 +472,4 @@ function studioIndex(draft,slots){
     }
     return index;
 }
-if(typeof module!=='undefined')module.exports={studioFromHall,studioSignature,linkStudioIds,studioIndex,studioRekey,studioTiering,studioAssignment};
+if(typeof module!=='undefined')module.exports={studioFromHall,studioSignature,linkStudioIds,studioIndex,studioRekey,studioTiering,studioAssignment,studioSplitAdmission};

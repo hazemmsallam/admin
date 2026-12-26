@@ -323,6 +323,7 @@ public class EventController {
 
         if (hall.sections() != null) {
             for (SectionResponse section : hall.sections()) {
+                if ("EMPTY".equals(section.bookingMode())) continue;
                 PricingForm.SectionPriceRow row = new PricingForm.SectionPriceRow();
                 row.setSectionId(section.id());
                 row.setName(section.name());

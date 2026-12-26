@@ -6,6 +6,7 @@ public record HallSummaryResponse(
         String address,
         Integer capacity,
         boolean seated,
-        Long defaultLayoutId
+        Long defaultLayoutId,
+        String hallType
 ) {
 }

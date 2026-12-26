@@ -408,6 +408,10 @@ const AuditoriumBuilder = (() => {
         return {heights,max:bank.max,seats:placeBank(bank,count,dx,dy)};
     }
 
+    // Legacy terraces keep the sale mode on the tiering. An independent
+    // surface keeps its physical profile even when admission is by quantity.
+    const isAdmission=o=>o.surfaceUse==='GENERAL_ADMISSION'||o.tiering?.mode==='TERRACE';
+
     // A switched or empty bank no longer has a row label to identify it.
     // Match complete outlines, allowing small translations of the whole bank.
     // Reject incomplete or ambiguous structures instead of relying on names.
@@ -419,12 +423,12 @@ const AuditoriumBuilder = (() => {
         for(const {key,count,mode} of palaceBanks(template)){
             const {points}=template.sections.find(s=>s.clientKey===key);
             const matches=groups.filter(g=>{
-                if(g.o.standKey||g.o.tiering?.setting!=='INDOOR')return false;
+                if(g.o.tiering?.setting!=='INDOOR')return false;
                 const offset=offsetForBank(g.points,points);
                 return offset&&Math.abs(offset.dx)<=35&&Math.abs(offset.dy)<=35;
             });
             if(matches.length!==1)return null;
-            const [g]=matches,ga=g.o.tiering.mode==='TERRACE';
+            const [g]=matches,ga=isAdmission(g.o);
             const bank=banks[key]={mode:ga?'GENERAL_ADMISSION':g.chairs.length?'SEATED':'EMPTY',
                 count:ga?g.o.source.capacity:g.chairs.length,dx:g.points[0].x-points[0].x,dy:g.points[0].y-points[0].y};
             if(bank.dx||bank.dy||bank.count!==count||bank.mode!==mode)changed=true;
@@ -440,12 +444,14 @@ const AuditoriumBuilder = (() => {
     function recover(groups) {
         const banks=groups.filter(g=>g.o.kind==='section');
         const saved=groups.find(g=>g.o.kind==='stage')?.o.auditoriumConfig;
+        // A single capacity field cannot represent multiple admission zones.
+        if(banks.some(g=>g.o.admissionZones?.length))return null;
         const fixed=recoverPalace(banks);
         if(fixed)return fixed;
         const roles=new Map();
         for (const g of banks) {
             if (saved && !g.o.auditoriumRole) continue;
-            const role=g.o.auditoriumRole || (g.o.tiering?.mode==='TERRACE'?'GA':g.chairs[0]?.rowLabel?.split('-')[0]);
+            const role=g.o.auditoriumRole || (isAdmission(g.o)?'GA':g.chairs[0]?.rowLabel?.split('-')[0]);
             if (!role || roles.has(role) || !/^(P[1-5]|R[LCR]|[LR][12][FB]|BOX|GA)$/.test(role)) return null;
             if (!saved && (g.o.tiering?.setting!=='INDOOR' || g.chairs.some(s=>!s.rowLabel?.startsWith(role+'-')))) return null;
             roles.set(role,g);
@@ -465,7 +471,7 @@ const AuditoriumBuilder = (() => {
         config.rearShare=roles.has('RL')?Math.max(10,Math.min(45,Math.round(100*count(/^R[LCR]$/)/total))):0;
         const ga=roles.get('GA')?.o;
         config.terraceCapacity=ga?.source.capacity??0;
-        config.terraceSteps=ga?Object.keys(ga.tiering.heights).length:defaults().terraceSteps;
+        if(ga)config.terraceSteps=ga.standKey?ga.rows:Object.keys(ga.tiering.heights).length;
         const wing=roles.get(left?'L1B':'R1B');
         if(wing){
             // The end of the outer edge is one full row depth from the inner

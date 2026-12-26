@@ -1,8 +1,9 @@
+import {buildBallroom,ballroomHeight,usesBallroom} from '/viewer/v1/ballroom.js';
 import {auditoriumShell,theatreChair,buildAuditoriumAccess} from './auditorium.js?v=5';
 import * as T from 'three';
 import {OrbitControls} from '/vendor/three/OrbitControls.js';
 import {RoundedBoxGeometry} from '/vendor/three/RoundedBoxGeometry.js';
-import {theatreLighting,theatreTimeControl,theatreView,ammanPlan,buildTheatre,restoreWingSurfaces,buildBalconies,hillside} from './amman-theatre.js?v=10';
+import {theatreLighting,theatreTimeControl,theatreView,ammanPlan,buildTheatre,restoreWingSurfaces,buildBalconies,hillside} from './amman-theatre.js?v=11';
 
 const up=new T.Vector3(0,1,0);
 const half=Math.PI/2;
@@ -10,7 +11,7 @@ const half=Math.PI/2;
 // Allow a seated eye and a standing visitor above the highest bank of chairs.
 function roomHeight(groups,minimum){
     for(const group of groups)if(group.tiers?.length){
-        if(group.balcony)minimum=Math.max(minimum,tierTop(group)+88);
+        if(group.balcony||!group.chairs.length)minimum=Math.max(minimum,tierTop(group)+88);
         for(const c of group.chairs)minimum=Math.max(minimum,(c.elevation||0)+Math.max(70,c.w*2.25)+8);
     }
     return minimum;
@@ -19,6 +20,10 @@ function floorHeight(groups,x,z){
     let level=0;
     for(const {tiers=[]} of groups)for(const t of tiers){
         if(t.height<=level)continue;
+        if(t.outline){
+            if(insideZone(t.outline,{x,y:z}))level=t.height;
+            continue;
+        }
         const a=(t.angle||0)*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
         const dx=x-t.x,dz=z-t.z;
         if(Math.abs(dx*c+dz*s)<=t.width/2&&Math.abs(dz*c-dx*s)<=t.depth/2)level=t.height;
@@ -110,17 +115,19 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
     const renderer=gl?new T.WebGLRenderer({canvas,context:gl,antialias:true,alpha:true}):null;
     host.replaceChildren(canvas);
     const finish=byId('finishStyle3');
-    let auditorium,luxe,ceiling,pendants,theatre,city,stageAim,pads,accessFloor;
+    let auditorium,luxe,ballroom,ceiling,pendants,theatre,city,stageAim,pads,accessFloor;
     function configureVenue(){
-        theatre=ammanPlan({W,H,groups});
-        auditorium=!!renderer&&!theatre&&finish?.value==='auditorium';
+        const mode=finish?.selectedOptions?.[0]?.dataset?.renderer??finish?.value;
+        theatre=mode==='roman'?ammanPlan({W,H,groups}):null;
+        auditorium=!!renderer&&!theatre&&mode==='auditorium';
         if(auditorium)restoreWingSurfaces(groups);
-        luxe=!!renderer&&!theatre&&finish?.value==='ballroom';
-        ceiling=roomHeight(groups,theatre?theatre.rows.at(-1).height+94:auditorium?Math.max(185,W*.22):luxe?168:102);
+        luxe=!!renderer&&!theatre&&['ballroom','roman'].includes(mode);
+        ballroom=luxe&&usesBallroom(groups)&&!groups.some(g=>g.o.source?.bookingMode==='GENERAL_ADMISSION'||g.o.surfaceUse==='GENERAL_ADMISSION');
+        ceiling=roomHeight(groups,ballroom?ballroomHeight(W,H):theatre?theatre.rows.at(-1).height+94:auditorium?Math.max(185,W*.22):luxe?168:102);
         host.classList.toggle('theatre',!!theatre);
         if(finish){
-            finish.hidden=!!theatre;
-            finish.disabled=!renderer||!!theatre;
+            finish.hidden=false;
+            finish.disabled=!renderer;
         }
     }
     configureVenue();
@@ -150,7 +157,7 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         select.add(option);
     });
     // Frame occupied seating when the layout uses a small part of the floor.
-    occupied=groups.filter(g=>g.chairs.length).flatMap(g=>g.points);
+    occupied=groups.filter(g=>g.chairs.length||g.o.standKey||g.tiers?.length).flatMap(g=>g.points);
     if(occupied.length){
         select.add(new Option('Seating area','seating'),2);
         const xs=occupied.map(p=>p.x),zs=occupied.map(p=>p.y);
@@ -164,6 +171,7 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         key==='seating'?occupied:key==='contents'?groups.flatMap(g=>g.points):groups[Number(key)].points;
     let disposed=false,frame=0,top=false;
     const assets=new Set(),walls=[],labels=[],tierTargets=[];
+    const admissionMasks=[];
     function keep(obj){assets.add(obj);return obj;}
     const timeOfDay={night:true};
     let lightTheatre;
@@ -171,6 +179,7 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         if(!frame&&!disposed)frame=requestAnimationFrame(()=>{
             frame=0;
             if(renderer){
+                for(const {mesh} of admissionMasks)mesh.visible=!inside;
                 if(city){
                     const eyeLevel=inside||(camera.position.y<ceiling&&orbit.getPolarAngle()>1.25);
                     host.classList.toggle('eye-level',eyeLevel);
@@ -441,8 +450,69 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
             }
         });
     }
+    function label(text,x,y,z,width,limit=Infinity,overlay=false){
+        const compact=Number.isFinite(limit);
+        const c=document.createElement('canvas');c.width=compact?204:512;c.height=112;
+        const pen=c.getContext('2d');
+        pen.fillStyle='#fffdf8f5';pen.beginPath();pen.roundRect(4,4,c.width-8,104,30);pen.fill();
+        pen.strokeStyle='#c79553';pen.lineWidth=6;pen.stroke();
+        pen.font='600 70px Segoe UI';pen.textAlign='center';pen.fillStyle='#4c342a';pen.fillText(text,c.width/2,80,c.width-29);
+        const tex=keep(new T.CanvasTexture(c));tex.colorSpace=T.SRGBColorSpace;
+        const sprite=new T.Sprite(keep(new T.SpriteMaterial({map:tex,depthTest:!overlay,depthWrite:!overlay})));
+        if(overlay)sprite.renderOrder=30;
+        sprite.position.set(x,y,z);sprite.scale.set(width,width*112/512,1);
+        sprite.userData={limit,width,compact};scene.add(sprite);labels.push(sprite);return sprite;
+    }
+    function drawAdmissionZones(){
+        for(const group of groups){
+            const children=group.o.standKey&&!group.o.parentKey?groups.filter(g=>g.o.parentKey===group.o.standKey):[];
+            if(!group.admissionZones?.length&&!children.length)continue;
+            const zones=children.length?children.map(c=>({name:c.o.name,points:c.points,color:c.o.color})):group.admissionZones.map(zone=>({...zone,
+                points:zone.points.map(p=>rotate(group.o,p.x,p.y))}));
+            for(const panel of admissionPanels(T,group,zones,keep,!!theatre)){
+                admissionMasks.push(panel);
+                if(!renderer)continue;
+                const {zone,mesh,anchor,width}=panel;
+                scene.add(mesh);
+                tierTargets.push(mesh);
+                label(zone.name,anchor.x,anchor.height+12,anchor.y,width,Infinity,true);
+            }
+        }
+    }
+    let extensionGeneration=0;
+    function drawExtension(key){
+        if(!/^[a-z][a-z0-9-]{0,47}$/.test(key))return;
+        const current=++extensionGeneration;
+        import('/viewer/v1/plugins/'+key+'-v1.js').then(module=>{
+            if(disposed||current!==extensionGeneration)return;
+            if(module.version!==1||typeof module.build!=='function')throw Error('Unsupported model');
+            const root=new T.Group();
+            module.build({THREE:T,root,keep,width:W,height:H,ceiling,appearance:{},
+                stagePoints:groups.find(g=>g.o.kind==='stage')?.points||[],surfaces:groups.map(g=>g.o)});
+            scene.add(root);
+            renderer.shadowMap.needsUpdate=true;
+            request();
+        }).catch(()=>{
+            if(!disposed&&current===extensionGeneration)
+                byId('help3').textContent='Model unavailable. Showing layout only.';
+        });
+    }
     function createScene(){
+        drawAdmissionZones();
+        if(!renderer)return;
+        const model=finish?.selectedOptions?.[0]?.dataset?.renderer;
+        if(model&&!['standard','custom','auditorium','roman','ballroom'].includes(model))drawExtension(model);
         if(theatre)return createTheatre();
+        if(ballroom){
+            const gates=groups.filter(g=>g.o.kind==='gate').map(({o})=>({...o.source,
+                objectType:o.source?.objectType||'GATE',label:o.name,layoutX:o.x,layoutY:o.y,layoutWidth:o.w,layoutDepth:o.h}));
+            const layoutGroups=groups.filter(g=>g.o.kind!=='section'||g.chairs.length||g.tables.length)
+                .map(g=>({...g,tables:g.tables.map(t=>({...t,display:t.display??t.source?.label??String(t.num)}))}));
+            const room=buildBallroom({scene,keep,renderer,request,W,H,height:ceiling,groups,layoutGroups,
+                label,walls,targets:[],blockers:[],chairs:new Map(),tableSurfaces:[],gates});
+            stageAim=room.aim;pendants=room.pendants;
+            return;
+        }
         scene.add(new T.HemisphereLight(0xfff8ee,0xe0d4cb,luxe?1.04:1.68));
         const sun=keep(new T.DirectionalLight(0xfff3df,luxe?1.42:2.12));
         const bounds=new T.Box3().setFromPoints((occupied.length?occupied:pointsFor('room')).map(p=>toWorld(p)));
@@ -478,18 +548,6 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
             if(!list.has(m))list.set(m,[]);
             dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,angle,0);
             dummy.updateMatrix();list.get(m).push(dummy.matrix.clone());
-        }
-        function label(text,x,y,z,width,limit=Infinity){
-            const compact=Number.isFinite(limit);
-            const c=document.createElement('canvas');c.width=compact?204:512;c.height=112;
-            const pen=c.getContext('2d');
-            pen.fillStyle='#fffdf8f5';pen.beginPath();pen.roundRect(4,4,c.width-8,104,30);pen.fill();
-            pen.strokeStyle='#c79553';pen.lineWidth=6;pen.stroke();
-            pen.font='600 70px Segoe UI';pen.textAlign='center';pen.fillStyle='#4c342a';pen.fillText(text,c.width/2,80,c.width-29);
-            const tex=keep(new T.CanvasTexture(c));tex.colorSpace=T.SRGBColorSpace;
-            const sprite=new T.Sprite(keep(new T.SpriteMaterial({map:tex})));
-            sprite.position.set(x,y,z);sprite.scale.set(width,width*112/512,1);
-            sprite.userData={limit,width,compact};scene.add(sprite);labels.push(sprite);
         }
         // A woven oak parquet tile with fixed world dimensions and fine grain.
         const tile=document.createElement('canvas');tile.width=tile.height=1024;
@@ -603,7 +661,7 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         const hall=auditorium?auditoriumShell({scene,keep,walls,box,plane,cylinder,add,material,W,H,ceiling,groups}):null;
         accessFloor=auditorium?buildAuditoriumAccess({scene,keep,box,groups,W,H,ceiling,blockers:tierTargets}):null;
         if(hall)pendants=hall.soffit;
-        else ballroomShell();
+        else if(model?['standard','ballroom','roman'].includes(model):finish?.value!=='custom')ballroomShell();
         function ballroomShell(){
         // Modular wall panels scale in number, not in height, with the room.
         const glow=keep(new T.SpriteMaterial({map:luxe?art.glow:contact.map,color:0xffda93,transparent:true,blending:T.AdditiveBlending,depthWrite:false}));
@@ -826,8 +884,8 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
             keep(balconies.material);
             scene.add(balconies);
         }
-        function drawTiers({tiers=[],tierSetting,balcony}){
-            if(balcony)return;
+        function drawTiers({tiers=[],tierSetting,balcony,curvedTreads}){
+            if(balcony||curvedTreads)return;
             const outdoor=tierSetting==='OUTDOOR';
             for(const {x,z,width,depth,height,front,angle=0} of tiers){
                 if(height<=0)continue;
@@ -847,6 +905,16 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         for(const group of groups){
             const {o,points,path,caption}=group;
             if(group.tiers?.length)drawTiers(group);
+            if(!o.parentKey&&o.surfaceType==='FLAT'&&!group.chairs.length&&!group.admissionZones?.length){
+                const outline=new T.Shape(points.map(v=>new T.Vector2(v.x,-v.y)));
+                const tile=keep(new T.ShapeGeometry(outline).rotateX(-half));
+                const mesh=new T.Mesh(tile,keep(new T.MeshStandardMaterial({
+                    color:o.surfaceUse==='EMPTY'?0x475268:o.color,roughness:.58,metalness:.07
+                })));
+                mesh.position.y=.5;mesh.receiveShadow=true;scene.add(mesh);
+                const edge=keep(new T.BufferGeometry().setFromPoints(points.map(v=>toWorld(v,1))));
+                scene.add(new T.LineLoop(edge,strip));
+            }
             const p=rotate(o,o.w/2,o.h/2),a=-o.angle*Math.PI/180;
             if(o.kind==='stage'){
                 if(hall)stageAim=hall.stage(points);
@@ -867,7 +935,7 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
                 for(const sign of [-1,1])add(box,gold,p.x+sign*.46*o.w*Math.cos(a),24,p.y-sign*.46*o.w*Math.sin(a),7,48,10,a);
                 add(box,0x48332a,p.x,48,p.y,o.w,6,11,a);
                 if(!o.source||o.source.label||o.name!==o.source.objectType)label(o.name,p.x,61,p.y,Math.min(172,o.w));
-            }else{
+            }else if(!o.parentKey&&!group.admissionZones?.length&&!groups.some(c=>c.o.parentKey&&c.o.parentKey===o.standKey)){
                 const center=rotate(o,o.w/2,12);
                 label(caption||o.name,center.x,tierTop(group)+34,center.y,Math.min(o.w*.38,114));
             }
@@ -960,17 +1028,29 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         }
         for(const {t,outdoor} of tiers.sort((a,b)=>b.distance-a.distance)){
             const a=(t.angle||0)*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a);
-            const corners=zoneRect(-t.width/2,-t.depth/2,t.width,t.depth).map(({x,y})=>
+            const corners=t.outline||zoneRect(-t.width/2,-t.depth/2,t.width,t.depth).map(({x,y})=>
                 ({x:t.x+x*cs-y*sn,y:t.z+x*sn+y*cs}));
-            for(let i=0;i<4;i++){
-                const p=corners[i],q=corners[(i+1)%4];
+            for(let i=0;i<corners.length;i++){
+                const p=corners[i],q=corners[(i+1)%corners.length];
                 poly([p,q,{...q,level:t.height},{...p,level:t.height}],0,outdoor?'#667184':'#43343f');
             }
             poly(corners,t.height,outdoor?'#a8b0bb':'#604b5a');
             const i=t.front===1?2:0;
-            const [x,y]=project(corners[i],t.height),[u,v]=project(corners[i+1],t.height);
-            c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=outdoor?'#ffc326':'#d9a253';
+            const edge=t.outline?corners.slice(0,corners.length/2):corners.slice(i,i+2);
+            c.beginPath();
+            for(const p of edge)c.lineTo(...project(p,t.height).slice(0,2));
+            c.strokeStyle=outdoor?'#ffc326':'#d9a253';
             c.lineWidth=outdoor?3:2;c.stroke();c.lineWidth=1;
+        }
+        for(const {mesh,zone,anchor} of admissionMasks){
+            const pos=mesh.geometry.getAttribute('position');
+            c.beginPath();
+            for(let i=0;i<pos.count;i++){
+                const [x,y]=project({x:pos.getX(i),y:pos.getZ(i)},pos.getY(i));
+                if(i%3===0)c.moveTo(x,y);else c.lineTo(x,y);
+            }
+            c.globalAlpha=.75;c.fillStyle=zone.color;c.fill();c.globalAlpha=1;
+            caption(zone.name,anchor,anchor.height+12,Math.max(13,w/95));
         }
         const sorted=furniture.map(f=>({...f,pt:project(f.p,10+(f.t.elevation||0))})).sort((a,b)=>b.pt[2]-a.pt[2]);
         for(const {t,p,color,depth,angle,pt} of sorted){
@@ -990,14 +1070,16 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         }
         for(const g of groups){
             const {o}=g;
+            if(o.parentKey||g.admissionZones?.length||groups.some(c=>c.o.parentKey&&c.o.parentKey===o.standKey))continue;
             caption(g.caption||o.name,rotate(o,o.w/2,o.kind==='section'?12:o.h*.3),tierTop(g)+36,Math.max(13,w/95));
         }
     }
     // Keep one WebGL context and camera through edits. Rebuild geometry only on commit.
     function clearScene(){
-        scene.clear();scene.fog=null;pendants=city=stageAim=pads=accessFloor=lightTheatre=null;
+        extensionGeneration++;
+        scene.clear();scene.fog=null;scene.environment=null;scene.environmentIntensity=1;pendants=city=stageAim=pads=accessFloor=lightTheatre=null;
         host.classList.remove('eye-level');
-        walls.length=labels.length=tierTargets.length=0;
+        walls.length=labels.length=tierTargets.length=admissionMasks.length=0;
         for(const a of assets)a.dispose();
         assets.clear();
     }
@@ -1040,12 +1122,14 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
         edit?.cancel();
     };
     overlay.onwheel=e=>{if(editPointer!==null){e.stopPropagation();e.preventDefault();}};
-    if(renderer)createScene();
+    createScene();
     if(finish&&renderer)finish.onchange=()=>{
-        if(theatre)return;
+        const wasTheatre=!!theatre;
         configureVenue();
-        clearScene();createScene();renderer.shadowMap.needsUpdate=true;
-        if(inside)walk();else request();
+        clearScene();populate();createScene();renderer.shadowMap.needsUpdate=true;
+        if(inside){if(wasTheatre!==!!theatre)enter();else walk();}
+        else if(wasTheatre!==!!theatre){select.value='room';fit();}
+        else request();
     };
     byId('help3').textContent=(renderer?'':'Software view · ')+'Drag to orbit · Scroll or pinch to zoom · Right-drag to pan · Double-click to focus';
     const observer=new ResizeObserver(resize);
@@ -1085,7 +1169,8 @@ export function openVenue(host,W,H,groups,rotate,byId=id=>document.getElementByI
             orbit.maxDistance=Math.hypot(W,H)*10;
             fillSelector(false);
             clearScene();populate();
-            if(renderer){createScene();renderer.shadowMap.needsUpdate=true;}
+            createScene();
+            if(renderer)renderer.shadowMap.needsUpdate=true;
             if(inside){
                 if(wasTheatre!==!!theatre)enter();
                 else if(resized||theatre||auditorium)walk();
