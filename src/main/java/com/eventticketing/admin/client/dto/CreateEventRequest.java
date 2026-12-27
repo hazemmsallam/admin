@@ -18,6 +18,7 @@ public record CreateEventRequest(
         Integer maxCapacity,
         Integer maxTicketsPerBooking,
         Boolean seatMap3d,
-        Long layoutId
+        Long layoutId,
+        Boolean allowViewSwitch
 ) {
 }

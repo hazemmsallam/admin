@@ -110,7 +110,7 @@ public class EventController {
         form.setEndAt(toLocal(event.endAt()));
         form.setOrganizerId(event.organizer() != null ? event.organizer().id() : null);
         form.setMaxTicketsPerBooking(event.maxTicketsPerBooking());
-        form.setSeatMap3d(event.seatMap3d());
+        form.setViewerMode((event.allowViewSwitch() ? "BOTH_" : "") + (event.seatMap3d() ? "3D" : "2D"));
         form.setHallId(event.hall() != null ? event.hall().id() : null);
         form.setLayoutId(event.layoutId());
         setLayoutContext(model, event);
@@ -285,7 +285,7 @@ public class EventController {
                 parseTags(form.getTags()),
                 toInstant(form.getStartAt()), toInstant(form.getEndAt()),
                 form.getOrganizerId(), form.getHallId(), null, form.getMaxTicketsPerBooking(), form.isSeatMap3d(),
-                form.getLayoutId());
+                form.getLayoutId(), form.isAllowViewSwitch());
     }
 
     /** Operator types "music, outdoor, family"; the API takes a set, deduped and trimmed. */

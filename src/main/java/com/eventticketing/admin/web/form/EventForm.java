@@ -48,5 +48,15 @@ public class EventForm {
     @jakarta.validation.constraints.Min(1)
     private Integer maxTicketsPerBooking;
 
-    private boolean seatMap3d;
+    @jakarta.validation.constraints.NotNull
+    @jakarta.validation.constraints.Pattern(regexp = "(BOTH_)?[23]D")
+    private String viewerMode = "2D";
+
+    public boolean isSeatMap3d() {
+        return "3D".equals(viewerMode) || "BOTH_3D".equals(viewerMode);
+    }
+
+    public boolean isAllowViewSwitch() {
+        return "BOTH_2D".equals(viewerMode) || "BOTH_3D".equals(viewerMode);
+    }
 }

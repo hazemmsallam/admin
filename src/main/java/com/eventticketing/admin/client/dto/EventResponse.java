@@ -19,6 +19,7 @@ public record EventResponse(
         Integer maxCapacity,
         Integer maxTicketsPerBooking,
         boolean seatMap3d,
+        boolean allowViewSwitch,
         OrganizerResponse organizer,
         HallSummaryResponse hall,
         List<PricingResponse> pricing,

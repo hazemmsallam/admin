@@ -110,12 +110,14 @@
                     <div class="err" th:errors="*{maxTicketsPerBooking}"></div>
                 </div>
                 <div class="field">
-                    <label for="seatMap3d">Seat map display</label>
-                    <select id="seatMap3d" th:field="*{seatMap3d}">
-                        <option value="false">2D · Floor plan</option>
-                        <option value="true">3D · Interactive venue</option>
+                    <label for="viewerMode">Seat map display</label>
+                    <select id="viewerMode" th:field="*{viewerMode}">
+                        <option value="2D">2D only</option>
+                        <option value="3D">3D only</option>
+                        <option value="BOTH_2D">Both · Start in 2D</option>
+                        <option value="BOTH_3D">Both · Start in 3D</option>
                     </select>
-                    <small>Applies to numbered seats in the mobile app.</small>
+                    <small>With both views enabled, guests can switch without losing their selection.</small>
                 </div>
                 <div class="field">
                     <label for="hallId">Hall</label>
