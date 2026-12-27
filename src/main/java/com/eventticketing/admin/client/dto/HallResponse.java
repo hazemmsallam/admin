@@ -1,5 +1,6 @@
 package com.eventticketing.admin.client.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.List;
@@ -7,7 +8,7 @@ import java.util.List;
 public record HallResponse(
         Long id,
         String name,
-        String address,
+        String address, String googleMapsUrl,
         Integer capacity,
         boolean seated,
         Integer numRows,
@@ -28,7 +29,8 @@ public record HallResponse(
         String hallType,
         String architectureTemplate, String rendererKey, Integer rendererVersion,
         // Choices of the stadium builder, passed on as they are. The API checks them.
-        JsonNode stadiumDesign
+        JsonNode stadiumDesign,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode hallDesign
 ) {
     public HallResponse {
         if (imageUrls == null) imageUrls = List.of();

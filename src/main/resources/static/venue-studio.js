@@ -54,7 +54,7 @@ const demo=()=>[
 let objects=demo();
 const current=()=>objects.find(o=>o.id===selected);
 const table=o=>['round','rect','square'].includes(o.pattern);
-let autoRoom=true;
+let autoRoom=true, sharedRoom=false;
 let hallMode=false,hallStyle='GOLD-GOLD',roomFinish='classic';
 const finishStyle=$('finishStyle3');
 // Ballroom and Classic are preview variants of the existing room palette.
@@ -74,6 +74,7 @@ let venueType=null;
 const seatLimit=()=>venueType==='STADIUM'?StadiumBuilder.MAX_SEATS:5000;
 const tooManySeats=()=>'Keep the hall within '+seatLimit().toLocaleString('en')+' seats.';
 function compatible(key,template){
+    if(sharedRoom)return architectures[key]==='CUSTOM_HALL';
     if(!venueType)return key!=='stadium'&&key!=='built';
     // The server has to know a built stadium before one can be saved.
     if(key==='built'&&!template)return roomFinish==='built';
@@ -100,6 +101,7 @@ function installCatalog(rows){
     if(!Array.isArray(rows)||!rows.some(t=>t.code==='STANDARD'&&t.enabled))throw Error('Missing default');
     const next=[];
     for(const t of rows){
+        if(sharedRoom?t.code!=='CUSTOM_HALL':t.code==='CUSTOM_HALL')continue; // Requires a room outline from Hall Builder 3D.
         if(!/^[A-Z][A-Z0-9_]{0,31}$/.test(t.code)||!/^[a-z][a-z0-9-]{0,47}$/.test(t.rendererKey)||t.rendererVersion!==1)continue;
         const key=Object.keys(architectures).find(k=>architectures[k]===t.code)??'model_'+t.code;
         architectures[key]=t.code;
@@ -2223,6 +2225,13 @@ function draw(){
                 !besideStage.o.parentKey&&besideStage.o.surfaceUse==='EMPTY')continue;
             if(g.o.parentKey||other.o.parentKey){
                 if(besideStage&&StudioBoundaries.overlaps(g.points,other.points)){
+                    // Builder sections include empty space around the stage runway.
+                    if(sharedRoom&&besideStage.o.imported&&besideStage.chairs.length){
+                        const stage=besideStage===g?other:g;
+                        const occupied=[...besideStage.chairs,...besideStage.tables].some(s=>
+                            StudioBoundaries.overlaps(stage.points,seatWorld(besideStage.o,{...s,h:s.h??s.d})));
+                        if(!occupied)continue;
+                    }
                     problem=besideStage.o.name+' overlaps '+planName(besideStage===g?other.o:g.o);g.invalid=other.invalid=true;
                 }
                 if(g.o.parentKey&&g.o.parentKey===other.o.parentKey&&StudioBoundaries.overlaps(g.points,other.points)){
@@ -3627,6 +3636,7 @@ let sectionIds={};
 function exportDraft(slots){
     if(drawingSection)throw Error('Finish or cancel the section boundary before saving.');
     if(problem)throw Error(problem);
+    if(sharedRoom&&architectures[roomFinish]!=='CUSTOM_HALL')throw Error('غيّر شكل القاعة من مصمّم القاعة 3D.');
     const seats=[],layoutObjects=[],sections=[],stands=[],soldZones=new Set();
     let stagePoints=[],baseRow=0;
     for(const g of scene)for(const s of g.chairs)if(s.source)baseRow=Math.max(baseRow,s.source.rowIndex);
@@ -4103,6 +4113,12 @@ if(new URLSearchParams(location.search).get('mode')==='admin'){
     hallMode=true;hallStyle=bridge.venueStyle||hallStyle;
     finishStyle.value=roomFinish=Object.keys(architectures).find(k=>architectures[k]===bridge.architectureTemplate)
         ?? (hallStyle.startsWith('ROMAN-')?'roman':hallStyle.startsWith('AUDITORIUM-')?'auditorium':'classic');
+    sharedRoom=bridge.architectureTemplate==='CUSTOM_HALL';
+    if(sharedRoom){
+        architectures.model_CUSTOM_HALL='CUSTOM_HALL';
+        roomFinish='model_CUSTOM_HALL';
+        finishStyle.disabled=true;
+    }
     venueType=bridge.hallType||null;
     syncArchitectureOptions();
     if(bridge.architectureCatalog){

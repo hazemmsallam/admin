@@ -73,6 +73,7 @@ export function venueLayout(hall, appearance) {
     const carrier = stands.length ? viewerData.stands[0] : sections[0];
     if (carrier && hall.stadiumMedia) carrier.stadiumMedia = hall.stadiumMedia;
     // A stadium from the stadium builder is drawn from its choices. They travel with the first section.
+    if (hall.hallDesign && sections.length) sections[0].hallScene = hall.hallDesign.scene;
     if (hall.stadiumDesign && sections.length) {
         sections[0].stadiumDesign = hall.stadiumDesign;
         if (hall.stadiumMedia) sections[0].stadiumMedia = hall.stadiumMedia;

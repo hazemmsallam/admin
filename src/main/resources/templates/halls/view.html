@@ -21,7 +21,8 @@
     </div>
 
     <div class="card">
-        <p><strong>Address:</strong> <span translate="no" th:text="${hall.address()} ?: '—'">—</span></p>
+        <p><strong>Address:</strong> <span translate="no" th:text="${hall.address()} ?: '—'">—</span>
+                <a th:if="${hall.googleMapsUrl() != null}" th:href="${hall.googleMapsUrl()}" target="_blank" rel="noopener noreferrer">Check pin</a></p>
         <p><strong th:text="${hall.seated()} ? 'Layout capacity' : 'Capacity'">Capacity</strong> · <span th:text="${hall.capacity()}">0</span></p>
         <p th:if="${hallTypesEnabled == true}"><strong>Hall type</strong> ·
             <span th:text="${hall.hallType() == 'STADIUM' ? 'Stadium' : (hall.hallType() == 'AMPHITHEATER' ? 'Amphitheatre' : 'Regular hall')}"></span></p>
@@ -184,7 +185,7 @@
                 <div class="layout-view-switch" role="tablist" aria-label="Layout view">
                     <button type="button" id="viewPlan" class="active" role="tab"
                             aria-selected="true" aria-controls="planView">2D plan</button>
-                    <button type="button" id="view3d" role="tab"
+                    <button type="button" id="view3d" th:style="${hall.hallDesign() != null} ? 'display:none!important' : null" role="tab"
                             aria-selected="false" aria-controls="threeView">3D hall</button>
                 </div>
                 <div class="layout-legend" aria-label="Layout legend">
@@ -196,8 +197,9 @@
         </div>
 
         <div class="layout-actions">
-            <button type="button" id="btnEdit" class="btn secondary small">Edit mode</button>
-            <button type="button" id="venueV2Button" class="btn small" th:data-url="@{/venue-studio.html(mode='admin')}" th:data-hall="${hall.name()}"><svg class="glyph g-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2q1 9 10 10-9 1-10 10Q11 13 2 12q9-1 10-10Z"/></svg>V2 Editor</button>
+            <a th:if="${hall.hallType() == 'REGULAR'}" th:href="@{/halls/{id}/builder(id=${hall.id()})}" class="btn small">مصمّم القاعة 3D</a>
+            <button th:style="${hall.hallDesign() != null} ? 'display:none!important' : null" th:disabled="${hall.hallDesign() != null}" type="button" id="btnEdit" class="btn secondary small">Edit mode</button>
+            <button type="button" id="venueV2Button" th:data-room="${hall.hallDesign() == null ? null : hall.hallDesign().toString()}" class="btn small" th:data-url="@{/venue-studio.html(mode='admin')}" th:data-hall="${hall.name()}"><svg class="glyph g-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2q1 9 10 10-9 1-10 10Q11 13 2 12q9-1 10-10Z"/></svg>V2 Editor</button>
             <button type="button" id="venueDesignerButton" class="btn small hidden" th:data-style="${hall.venueStyle()}" th:data-architecture="${hall.architectureTemplate()}" th:data-stadium-design="${stadiumDesign}">Venue Designer</button>
             <button type="button" id="btnSave" class="btn small hidden">Save layout</button>
             <button type="button" id="btnCancel" class="btn secondary small hidden">Cancel</button>
@@ -757,9 +759,9 @@
 <script th:src="@{/js/hall-video.js(v=1)}"></script>
 <link rel="stylesheet" th:href="@{/css/venue-designer.css(v=2)}"/>
 <script th:src="@{/js/venue-designer.js(v=5)}"></script>
-<script th:src="@{/js/studio-link.js(v=17)}"></script>
+<script th:src="@{/js/studio-link.js(v=19)}"></script>
 <script th:src="@{/js/auditorium-builder.js(v=4)}"></script>
-<script th:src="@{/js/seat-layout.js(v=62)}"></script>
+<script th:src="@{/js/seat-layout.js(v=64)}"></script>
 <script th:src="@{/js/section-layout.js(v=41)}"></script>
 <script th:src="@{/js/hall-focus-mode.js(v=16)}"></script>
 <script type="module" th:src="@{/js/hall-3d.js(v=13)}"></script>

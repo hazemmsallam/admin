@@ -118,6 +118,35 @@ public class HallController {
         return "halls/view";
     }
 
+    @GetMapping("/{id}/builder")
+    public String hallBuilder(@PathVariable Long id, Model model) throws com.fasterxml.jackson.core.JsonProcessingException {
+        HallResponse hall = client.getHall(id);
+        if (!hall.seated() || !"REGULAR".equals(hall.hallType())) return "redirect:/halls/" + id;
+        model.addAttribute("hall", hall);
+        boolean existing = hall.hallDesign() == null && (!hall.seats().isEmpty()
+                || hall.sections() != null && !hall.sections().isEmpty()
+                || hall.stands() != null && !hall.stands().isEmpty()
+                || hall.layoutObjects() != null && !hall.layoutObjects().isEmpty()
+                || hall.stagePoints() != null && !hall.stagePoints().isEmpty());
+        boolean shared = hall.stands() != null && !hall.stands().isEmpty()
+                && (hall.architectureTemplate() == null || "STANDARD".equals(hall.architectureTemplate())
+                    || "CUSTOM".equals(hall.architectureTemplate()))
+                && hall.layoutWidth() != null && hall.layoutHeight() != null
+                && hall.layoutWidth() <= 2400 && hall.layoutHeight() <= 2400
+                && hall.seats().size() <= 5000;
+        if (existing && !shared) return "halls/builder-new";
+        model.addAttribute("layoutJson", objectMapper.writeValueAsString(hall));
+        return "halls/builder";
+    }
+
+    @PostMapping("/{id}/builder/new")
+    public String newBuilderLayout(@PathVariable Long id, @RequestParam String name, RedirectAttributes ra) {
+        HallResponse hall = client.getHall(id);
+        if (!hall.seated() || !"REGULAR".equals(hall.hallType())) return "redirect:/halls/" + id;
+        String redirect = createLayout(id, name, false, false, ra);
+        return redirect.replace("?edit=true", "/builder");
+    }
+
     @GetMapping("/{id}/layouts")
     @ResponseBody
     public ResponseEntity<List<HallLayout>> layouts(@PathVariable Long id) {
@@ -187,6 +216,7 @@ public class HallController {
         HallEditForm form = new HallEditForm();
         form.setName(hall.name());
         form.setAddress(hall.address());
+        form.setGoogleMapsUrl(hall.googleMapsUrl());
         form.setHallType(hall.hallType());
         model.addAttribute("hall", form);
         model.addAttribute("id", id);
@@ -201,7 +231,7 @@ public class HallController {
             return "halls/edit";
         }
         try {
-            client.updateHall(id, new UpdateHallRequest(form.getName(), form.getAddress(), form.getHallType()));
+            client.updateHall(id, new UpdateHallRequest(form.getName(), form.getAddress(), form.getGoogleMapsUrl(), form.getHallType()));
         } catch (TicketingApiException ex) {
             model.addAttribute("id", id);
             model.addAttribute("error", ex.getMessage());
@@ -332,10 +362,10 @@ public class HallController {
 
     private CreateHallRequest toCreateRequest(HallForm form) {
         if (!form.isSeated()) {
-            return new CreateHallRequest(form.getName(), form.getAddress(), false,
+            return new CreateHallRequest(form.getName(), form.getAddress(), form.getGoogleMapsUrl(), false,
                     null, null, null, form.getCapacity(), form.getHallType());
         }
-        return new CreateHallRequest(form.getName(), form.getAddress(), true,
+        return new CreateHallRequest(form.getName(), form.getAddress(), form.getGoogleMapsUrl(), true,
                 form.getNumRows(), form.getNumColumns(), null, null, form.getHallType());
     }
 }

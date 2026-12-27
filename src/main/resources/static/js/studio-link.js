@@ -134,7 +134,7 @@ function studioFromHall(layout){
     for(const [key,node] of stands){
         const owners=groups.filter(g=>g.section.surfaceKey===key);
         if(owners.length===1&&owners[0].section.additionalSurfaceKeys?.length)continue;
-        const independent=owners.some(({section:s})=>s.bookingMode==='EMPTY'||
+        const independent=layout.architectureTemplate==='CUSTOM_HALL'&&owners.every(g=>g.section.points?.length>=3)||owners.some(({section:s})=>s.bookingMode==='EMPTY'||
             s.shapeKind&&s.shapeKind!=='POLYGON'&&s.points?.length>=3&&
                 studioSectionShape(s)!==studioSectionShape(node.stand))||
             new Set(owners.map(g=>g.section.bookingMode)).size>1||
@@ -166,7 +166,7 @@ function studioFromHall(layout){
     }
     // Restore table geometry only when its section owns the entire flat surface.
     for(const [key,node] of stands){
-        if(node.stand.type!=='FLAT')continue;
+        if(node.stand.type!=='FLAT'||layout.architectureTemplate==='CUSTOM_HALL')continue;
         const owners=groups.filter(g=>g.section.surfaceKey===key);
         if(owners.length!==1||owners[0].section.bookingMode!=='SEATED'||
             studioSectionShape(owners[0].section)!==studioSectionShape(node.stand))continue;

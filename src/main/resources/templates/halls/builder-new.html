@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ar" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/common :: head('Hall Builder 3D')}"></head>
+<body>
+<header th:replace="~{fragments/common :: topbar}"></header>
+<main class="container">
+    <div th:replace="~{fragments/common :: flash}"></div>
+    <section class="card">
+        <h1>مصمّم القاعة 3D</h1>
+        <p>التصميم الحالي فيه عناصر من المحرّر السابق. ابدأ تصميمًا فارغًا لنفس القاعة حتى يظلّ التصميم الحالي وفعالياته محفوظين.</p>
+        <form method="post" th:action="@{/halls/{id}/builder/new(id=${hall.id()})}">
+            <label>اسم التصميم الجديد<input name="name" maxlength="100" required autofocus/></label>
+            <button class="btn" type="submit">إنشاء وفتح المصمّم</button>
+            <a class="btn secondary" th:href="@{/halls/{id}(id=${hall.id()})}">رجوع للقاعة</a>
+        </form>
+    </section>
+</main>
+</body></html>

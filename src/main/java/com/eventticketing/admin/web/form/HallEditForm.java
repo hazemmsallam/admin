@@ -11,6 +11,7 @@ public class HallEditForm {
     private String name;
 
     private String address;
+    private String googleMapsUrl;
 
     @Pattern(regexp = "REGULAR|AMPHITHEATER|STADIUM", message = "Choose a hall type.")
     private String hallType;

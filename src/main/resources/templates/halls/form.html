@@ -19,9 +19,24 @@
                 <input type="text" id="name" th:field="*{name}"/>
                 <div class="err" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">error</div>
             </div>
-            <div class="field">
-                <label for="address">Address</label>
-                <input type="text" id="address" th:field="*{address}"/>
+            <div th:fragment="venueLocation">
+                <div class="field">
+                    <label for="address">Address</label>
+                    <input type="text" dir="auto" id="address" th:field="*{address}" maxlength="255" autocomplete="street-address" aria-describedby="addressHint"/>
+                    <small class="muted" id="addressHint">This address appears on the event page and in shared messages.</small>
+                </div>
+                <div class="field">
+                    <label for="googleMapsUrl">Google Maps link</label>
+                    <input type="url" dir="ltr" id="googleMapsUrl" th:field="*{googleMapsUrl}" maxlength="2048"
+                           placeholder="https://maps.app.goo.gl/…" aria-describedby="mapsHint"/>
+                    <small class="muted" id="mapsHint">Find the entrance in Google Maps, choose Share, then Copy link and paste it here. Without a link, the app searches by address.</small>
+                    <div class="row">
+                        <a id="findVenue" class="btn secondary small" href="https://www.google.com/maps/" target="_blank" rel="noopener noreferrer">Find on Google Maps</a>
+                        <a id="previewVenue" class="btn small" target="_blank" rel="noopener noreferrer" style="display:none">Check pin</a>
+                    </div>
+                    <p id="badVenueLink" class="err" style="display:none">Paste a valid Google Maps location link.</p>
+                </div>
+                <script defer th:src="@{/js/venue-location.js}"></script>
             </div>
             <div class="field" th:fragment="hallTypeChooser" th:if="${hallTypesEnabled == true}">
                 <label for="hallType">Hall type</label>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title th:text="${hall.name() + ' · ' + hall.layoutName() + ' | Hall Builder 3D'}"></title>
+    <link rel="stylesheet" th:href="@{/css/hall-studio.css}"/>
+</head>
+<body th:data-layout="${layoutJson}" th:data-save="@{/halls/{id}/seats(id=${hall.id()})}"
+      th:data-csrf="${_csrf.token}" th:data-csrf-header="${_csrf.headerName}">
+<a id="backToHall" th:href="@{/halls/{id}(id=${hall.id()})}" th:text="${'→ ' + hall.name() + ' / ' + hall.layoutName()}">رجوع</a>
+<dialog id="errorBox"><h2>تعذّر حفظ التصميم</h2><p id="saveError"></p><form method="dialog"><button>عودة للتعديل</button></form></dialog>
+<div class="hb" id="hb">
+  <div class="hb-v" id="hbBox"><canvas id="hbView" role="img" aria-label="مجسّم القاعة"></canvas>
+    </div>
+  <p class="hb-t" id="hbTotal" aria-live="polite" aria-atomic="true"></p>
+  <p class="hb-n" id="hbNote"></p>
+  <div class="hb-r" role="group" aria-label="خطوات البناء"><button data-tab="room">شكل القاعة</button><button data-tab="stage">المسرح</button><button data-tab="things">العناصر</button><button data-tab="seats">الكراسي</button><button data-tab="look">الديكور</button></div>
+  <div data-panel="room">
+    <div class="hb-s" role="group" aria-label="شكل القاعة"><button data-shape="rect">مستطيلة</button><button data-shape="cut">مشطوفة</button><button data-shape="el">حرف L</button><button data-shape="te">حرف T</button><button data-shape="yu">حرف U</button><button data-shape="hex">سداسية</button><button data-shape="fan">مروحة</button><button data-shape="arc">ظهر مقوّس</button><button data-shape="oval">بيضاوية</button><button data-shape="round">دائرية</button></div>
+    <div class="hb-g"><div><label for="hbW">العرض<b id="hbWOut"></b></label><input type="range" id="hbW" min="12" max="50" step="1"></div>
+      <div><label for="hbL">الطول<b id="hbLOut"></b></label><input type="range" id="hbL" min="12" max="60" step="1"></div>
+      <div><label for="hbH">ارتفاع السقف<b id="hbHOut"></b></label><input type="range" id="hbH" min="4" max="14" step="1"></div></div>
+    <div class="hb-r" id="hbCorner"><button data-do="split">زاوية جديدة بنص الحيط</button><button data-do="straight">خلّي الحيط مستقيم</button><button data-do="drop">احذف الزاوية</button></div>
+  </div>
+  <div data-panel="stage">
+    <div class="hb-r" role="group" aria-label="شكل المسرح"><span class="hb-l">الشكل</span><button data-stage="plain">عادي</button><button data-stage="walk">مع ممشى</button><button data-stage="half">نص دائرة</button><button data-stage="disc">دائري</button><button data-stage="kosha">كوشة</button><button data-stage="none">بدون</button></div>
+    <div class="hb-r" role="group" aria-label="مكان المسرح"><span class="hb-l">المكان</span><button data-put="front">بالصدر</button><button data-put="corner">بالزاوية</button><button data-put="side">عالجنب</button><button data-put="mid">بالنص</button></div>
+    <div class="hb-g"><div><label for="hbS">عرض المسرح<b id="hbSOut"></b></label><input type="range" id="hbS" min="5" max="22" step="1"></div></div>
+  </div>
+  <div data-panel="things">
+    <div class="hb-r" role="group" aria-label="ضيف عنصر"><span class="hb-l">ضيف</span><button data-add="door">باب</button><button data-add="exit">مخرج طوارئ</button><button data-add="window">شباك</button><button data-add="column">عمود</button><button data-add="inner">حيط داخلي</button><button data-add="cabin">غرفة / حمّامات</button><button data-add="stairs">درج</button><button data-add="screen">شاشة</button><button data-add="speaker">سمّاعات</button><button data-add="desk">غرفة الصوت</button><button data-add="dance">ساحة رقص</button><button data-add="bar">بار / بوفيه</button><button data-add="desk2">استقبال / تذاكر</button><button data-add="sofa">كنب</button><button data-add="plant">زرع</button></div>
+    <div class="hb-r" id="hbItem"><span class="hb-l" id="hbItemName"></span><button data-do="turn">لفّه</button><button data-do="big">كبّره</button><button data-do="small">صغّره</button><button data-do="copy">كرّره</button><button data-do="remove">احذفه</button></div>
+  </div>
+  <div data-panel="seats">
+
+    <div class="hb-r" role="group" aria-label="ترتيب الصفوف"><span class="hb-l">الصفوف</span><button data-rows="line">مستقيمة</button><button data-rows="bow">مقوّسة</button><button data-rows="ring">حوالين المسرح</button>
+      <label class="hb-c"><input type="checkbox" data-more="rear">مدرج خلفي</label><label class="hb-c"><input type="checkbox" data-more="side">مدرجات جانبية</label><label class="hb-c"><input type="checkbox" data-more="balc">بلكونة</label></div>
+    <div class="hb-g"><div><label for="hbC">بلوكات بالعرض<b id="hbCOut"></b></label><input type="range" id="hbC" min="1" max="8" step="1"></div>
+      <div><label for="hbP">صفوف بالبلوك<b id="hbPOut"></b></label><input type="range" id="hbP" min="3" max="14" step="1"></div></div>
+  </div>
+  <div data-panel="look">
+    <div class="hb-r" role="group" aria-label="ديكور القاعة"><span class="hb-l">الديكور</span><button data-look="classic">خشب كلاسيك</button><button data-look="luxe">فخم مذهّب</button><button data-look="theatre">مسرح غامق</button><button data-look="expo">معارض</button></div>
+  </div>
+</div>
+
+<script type="module" th:src="@{/js/hall-studio.js}"></script>
+</body></html>

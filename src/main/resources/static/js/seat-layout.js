@@ -213,7 +213,8 @@
     // The choices behind a stadium from the stadium builder. Its building is drawn from them, so its blocks change in V2 Editor only.
     let savedDesign = JSON.parse(document.getElementById("venueDesignerButton")?.dataset.stadiumDesign || "null");
     let stadiumDesign = savedDesign;
-    function byHand() { return editing && !stadiumDesign; }
+    const roomDesign=JSON.parse(document.getElementById('venueV2Button')?.dataset.room||'null');
+    function byHand() { return editing && !stadiumDesign && !roomDesign; }
     var selection = [];
     var primary = null;
     var structureChanged = false; // seats added/removed -> Cancel must reload
@@ -2600,6 +2601,17 @@
     let architectureTemplate = savedArchitecture;
     const stadiumHall = document.querySelector('.hall-page')?.dataset.hallType === 'STADIUM';
     const studioButton=document.getElementById('venueV2Button');
+    function roomForSave(sections) {
+        const room=structuredClone(roomDesign);
+        const shapes=room.scene.chairShapes||{};
+        // Bind chair finishes to the old section ID, even when two names are swapped.
+        const saved=new Map(roomNames);
+        room.scene.chairShapes=Object.fromEntries((sections||[])
+            .filter(s=>s.bookingMode==='SEATED'&&Object.hasOwn(shapes,saved.get(String(s.id))))
+            .map(s=>[s.name,shapes[saved.get(String(s.id))]]));
+        return room;
+    }
+    let roomNames=[];
     const studioKey='venue-studio:v2:hall:'+hallId;
     // An older admin may render a newer template but silently drop unknown sales fields.
     function needsTableUpdate(layout) {
@@ -2611,10 +2623,11 @@
     studioButton?.addEventListener('click',function(){
         if(studioWindow&&!studioWindow.closed){studioWindow.focus();return;}
         if(btnSave.disabled)return;
-        if(!editing)btnEdit.click();
+        if(!editing)setEditing(true);
         const base=currentLayout(), signature=studioSignature(base);
+        if(roomDesign&&!pendingStudio)roomNames=base.sections.map(s=>[String(s.id),s.name]);
         let cached=pendingStudio;
-        if(!cached){
+        if(!cached&&!roomDesign){
             try{cached=JSON.parse(localStorage.getItem(studioKey));}catch{/* Storage may be unavailable. */}
         }
         const resume=cached?.model&&cached.index&&cached.signature===signature?cached:studioFromHall(base);
@@ -2654,6 +2667,10 @@
                     if(needsTableUpdate(draft))throw Error(tableUpdateMessage);
                     if(owner!==studioWindow||!editing||btnSave.disabled||studioSignature(currentLayout())!==signature)
                         throw Error('Hall changed. Export your JSON and reopen V2 from this hall.');
+                    if(roomDesign){
+                        if(draft.architectureTemplate!=='CUSTOM_HALL')throw Error('Keep this room architecture. Change its finishes in Hall Builder 3D.');
+                        draft.venueStyle=base.venueStyle;
+                    }
                     // Validate physical slots before changing the open editor.
                     studioIndex(draft,slots);
                     // Geometry signatures exclude finishes. Preserve concurrent style-only
@@ -3116,7 +3133,7 @@
         btnEdit.classList.toggle("hidden", on);
         btnSave.classList.toggle("hidden", !on);
         btnCancel.classList.toggle("hidden", !on);
-        if (btnImportLayout) { btnImportLayout.classList.toggle("hidden", !on); }
+        if (btnImportLayout) { btnImportLayout.classList.toggle("hidden", !on||!!roomDesign); }
         refreshMode();
     }
 
@@ -3130,7 +3147,7 @@
         if (canvasSizeTools) { canvasSizeTools.classList.toggle("hidden", !on); }
         if (tableTools) { tableTools.classList.toggle("hidden", !on); }
         refreshArrangeTools();
-        hintEl.textContent = editing && !on ? "Change the blocks of this stadium in V2 Editor. Its seats stay on their steps." : "";
+        hintEl.textContent = roomDesign ? "" : editing && !on ? "Change the blocks of this stadium in V2 Editor. Its seats stay on their steps." : "";
         if (!on) {
             if (marquee) { cleanupMarquee(); }
             setSelection([]);
@@ -3222,6 +3239,7 @@
             seats: chips.map(serializeSeat),
             venueStyle: venueStyle, architectureTemplate,
             stadiumDesign: stadiumDesign ?? undefined,
+            ...(roomDesign ? {hallDesign:roomForSave(window.HallSectionEditor?.serialize())} : {}),
             stagePoints: window.HallSectionEditor ? stageOutline() : null,
             layoutObjects: tablePayload(),
             stands: supportsStands ? stands : undefined,
@@ -3260,6 +3278,7 @@
                 statusEl.className = "layout-status dirty";
                 return;
             }
+            if(roomDesign){window.location.reload();return;}
             const savedIds = payload.sections && HallSectionIdentity.savedIds(payload, hall);
             if (needsLayoutReload(payload, hall, savedIds)) {
                 window.location.reload();

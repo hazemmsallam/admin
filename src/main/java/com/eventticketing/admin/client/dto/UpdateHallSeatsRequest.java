@@ -16,6 +16,7 @@ public record UpdateHallSeatsRequest(
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean confirmTableChanges,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<StandItem> stands,
         @JsonInclude(JsonInclude.Include.NON_NULL) String architectureTemplate,
-        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode stadiumDesign
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode stadiumDesign,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode hallDesign
 ) {
 }
