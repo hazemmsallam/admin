@@ -1,8 +1,8 @@
-import {readLayout,layoutEntries,savedGeometry} from './hall-shared.js';
+import {readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js';
 import {surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,forgetSurface,isDynamic,surfaceError} from './hall-surfaces.js';
 
 import * as T from '../vendor/three/three.module.min.js';
-import {prepare,project,emptyEdits,validateEdits} from './hall-precision.js';
+import {prepare,project,emptyEdits,validateEdits,inside as within,nearEdge} from './hall-precision.js';
 import {fineTune} from './hall-tools.js';
 import {materialTiles} from './hall-tiles.js';
 import {hallPayload,stageBoundary} from './hall-builder-layout.js';
@@ -22,6 +22,7 @@ const shapes={
   oval:(w,l)=>{const a=max(.12,(w-K*l)/(1-K*K)/w),b=max(.12,(l-K*w)/(1-K*K)/l);return [[-a,-b,K],[a,-b,K],[a,b,K],[-a,b,K]];}
 };
 shapes.round=shapes.oval;
+import {builderEdges,inferBuilderArc} from '../viewer/v1/seating-tiers.js';
 import {looks, hallProps} from '../viewer/v1/plugins/custom-hall-v1.js';
 const S={tab:'room',shape:'cut',w:30,l:38,h:7,rows:'line',cols:4,per:6,rear:true,side:false,balc:false,kind:'table',look:'classic',base:{},
   kindOf:{'floor-0-0':'num','floor-0-3':'num','floor-0-1':'table','floor-0-2':'table','floor-2-0':'ga','floor-2-1':'ga','floor-2-2':'ga','floor-2-3':'ga'},
@@ -54,15 +55,31 @@ function wallAt(x,z){
   }
   best.inside=ins;return best;
 }
-function clear(x,z,m){
-  let ins=false;m*=m;
+function clear(x,z,m,rounding=0){
+  // The persisted centre may be half a pixel closer to this same wall.
+  let ins=false;const squared=max(0,m-rounding)**2;
   for(let i=0,n=line.length;i<n;i++){
     const a=line[i],b=line[i+1<n?i+1:0],dx=b.x-a.x,dz=b.z-a.z,t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1),ex=a.x+t*dx-x,ez=a.z+t*dz-z;
-    if(ex*ex+ez*ez<m)return false;
+    if(ex*ex+ez*ez<squared)return false;
     if((a.z>z)!==(b.z>z)&&x<a.x+(z-a.z)/(b.z-a.z)*dx)ins=!ins;
   }
   if(!ins)return false;
-  for(const o of blocked){const dx=x-o.x,dz=z-o.z,u=dx*o.c-dz*o.s,v=dx*o.s+dz*o.c;if(o.q?u*u+v*v<o.q:u>o.a&&u<o.b&&v>o.e&&v<o.f)return false;}
+  for(const o of blocked){
+    if(o.stage){
+      if(within([x,z],o.stage)||nearEdge([x,z],o.stage,m))return false;
+      continue;
+    }
+    // Only previously saved clearance buffers get a rounding allowance.
+    // Actual room and stage footprints are still checked in full.
+    const dx=x-o.x,dz=z-o.z,u=dx*o.c-dz*o.s,v=dx*o.s+dz*o.c;
+    const pad=o.saved?rounding:0;
+    if(o.q){
+      if((abs(dx)+pad)**2+(abs(dz)+pad)**2<o.q)return false;
+    }else{
+      const margin=pad*(abs(o.c)+abs(o.s));
+      if(u>o.a+margin&&u<o.b-margin&&v>o.e+margin&&v<o.f-margin)return false;
+    }
+  }
   return true;
 }
 const block=(p,[a,b,e,f])=>blocked.push({x:p.x,z:p.z,c:cos(p.r),s:sin(p.r),a,b,e,f}),blockRound=(p,r)=>blocked.push({x:p.x,z:p.z,c:1,s:0,q:r*r});
@@ -332,20 +349,31 @@ function build(){
   stageWalk=walk;
   const savedStage=existingStage();
   if(savedStage){
-      blocked=[];
-      if(savedStage.length){
-          const xs=savedStage.map(p=>p[0]),zs=savedStage.map(p=>p[1]);
-          block({x:0,z:0,r:0},[min(...xs),max(...xs),min(...zs),max(...zs)]);
-      }
+      // A bounding box would swallow the seats on both sides of a catwalk.
+      blocked=savedStage.length?[{stage:savedStage}]:[];
+  }else if(S.keepStage){
+      for(const o of blocked)o.saved=true;
   }
-  spots=S.items.map(o=>{const p=settle(o),t=things[o.type];if(t.foot&&!(p.on&&t.near)){const f=t.foot(o.s,p);Array.isArray(f)?block(p,f):blockRound(p,f);}return p;});
+  spots=S.items.map((o,i)=>{
+    const p=settle(o),t=things[o.type];
+    if(t.foot&&!(p.on&&t.near)){
+      const f=t.foot(o.s,p);
+      Array.isArray(f)?block(p,f):blockRound(p,f);
+      const old=S.linked&&hall.hallDesign?.scene.props?.[i];
+      if(old&&old.type===o.type&&old.s===o.s&&abs(old.r-p.r)<1e-7&&abs(old.half-(p.half||0))<1e-7){
+        const [x,z]=layout.point([old.x,old.y]);
+        blocked.at(-1).saved=hypot(x-p.x,z-p.z)<1e-7;
+      }
+    }
+    return p;
+  });
   world.traverse(o=>{if(o.geometry&&!o.geometry.keep)o.geometry.dispose();if(o.isInstancedMesh&&o.dispose)o.dispose();});scene.remove(world);world=new T.Group();scene.add(world);blocks=[];walls=[];grips=[];eye=null;
   const sum={blocks:0,num:0,table:0,tables:0,ga:0},seat={num:[],table:[],tables:[],ga:[]};
   const c=cos(stage.r),s=sin(stage.r),start=stage.front+2,W=(u,v)=>[stage.x+u*c+v*s,stage.z-u*s+v*c],loc=line.map(p=>{const x=p.x-stage.x,z=p.z-stage.z;return [x*c-z*s,x*s+z*c];}),ringed=S.rows==='ring';
-  let at,range,D,u0=min(...loc.map(p=>p[0]))+.9,u1=max(...loc.map(p=>p[0]))-.9;const list=[],e0=u0,e1=u1;
+  let at,range,D,arcRadius,u0=min(...loc.map(p=>p[0]))+.9,u1=max(...loc.map(p=>p[0]))-.9;const list=[],e0=u0,e1=u1;
   if(S.rows==='line'){D=max(...loc.map(p=>p[1]))-start-.7;if(S.side){u0+=4*ROW+1.5;u1-=4*ROW+1.5;}at=(m,d)=>W(m,start+d);range=()=>[u0,u1];}
   else{
-    const R=ringed?stage.reach+2:max(9,stage.w*.8),v=ringed?0:start-R;D=max(...loc.map(p=>hypot(p[0],p[1]-v)))-R-.7;
+    const R=ringed?stage.reach+2:max(9,stage.w*.8),v=ringed?0:start-R;arcRadius=R;D=max(...loc.map(p=>hypot(p[0],p[1]-v)))-R-.7;
     const A=ringed?PI:clamp(atan2((u1-u0)/2,R+D*.3),.45,1.35);at=(m,d)=>{const r=R+d,a=m/r;return W(r*sin(a),v+r*cos(a));};range=d=>[-A*(R+d),A*(R+d)];
   }
   const n=ringed?S.cols*2:S.cols;let end=D,balc=null,rear=null,top=0;
@@ -363,7 +391,7 @@ function build(){
     list.push(...surfaceBands(key,spec,ROW));
     if(spec.type!=='flat')top=max(top,(spec.baseCm+(spec.rows-1)*spec.riseCm)/100);
   }
-  const linked=S.linked?layoutEntries(layout,S):[];
+  const linked=S.linked?layoutEntries(layout,S,clear,S.keepStage?layout.stage:stageBoundary(stage,stageWalk)):[];
   for(const e of linked)top=max(top,e.y0+(e.rows-1)*e.rise);
   tall=max(S.h,top?top+2:0);
   // Treat the table and its chairs as one footprint near aisles and props.
@@ -391,7 +419,7 @@ function build(){
     let cells=0,seats=0,tabs=0,limit=0;
     for(let i=0;i<rows;i++){
       const d=d0+(i+.5)*ROW,[a,b]=lim(d),m=floor((b-a)/SEAT),y=y0+i*rise+.05,ok=[];if(m<(spec?1:2))continue;
-      for(let j=0;j<m;j++){const p=P((j+.5)/m,d);ok.push(spec||clear(p[0],p[1],m0)?p:null);}
+      for(let j=0;j<m;j++){const p=P((j+.5)/m,d);ok.push(clear(p[0],p[1],spec ? .25 : m0)?p:null);}
       for(let j=0;j<m;){
         if(!ok[j]){j++;continue;}let e=j;while(e<m&&ok[e])e++;if(!spec&&e-j<2){ok[j]=null;j=e;continue;}
         const step=(spec?spec.type!=='curved':S.rows==='line')?e-j:3,low=!rise?0:i?y-rise:foot;
@@ -411,7 +439,7 @@ function build(){
         for(let j=0;j<q;j++){
             const f=(j+.5)/q,p=P(f,d);
             // Keep the default grid's cutouts and actual column addresses.
-            if(pitch===SEAT&&!ok[j]||(!spec&&pitch!==SEAT&&!clear(p[0],p[1],m0)))continue;
+            if(pitch===SEAT&&!ok[j]||(pitch!==SEAT&&!clear(p[0],p[1],spec ? .22*scale : m0)))continue;
             if(++limit>cap)continue;
             seats++;rowNumbers.push(i);gridCols.push(j);seat.num.push([p[0],y,p[1],face(p,f),scale]);
         }
@@ -423,7 +451,7 @@ function build(){
     if(kind==='ga'){limit=max(1,Math.round(cells*SEAT*ROW*2/10)*10);seats=min(limit,cap)}
     if(kind==='table')for(let i=0,r=max(1,floor(rows*ROW/2.6));i<r;i++){
       const d=d0+rows*ROW*(i+.5)/r,[a,b]=lim(d),n=max(1,Math.ceil((b-a)/.3)),free=[];let on=null;
-      for(let j=0;j<=n;j++){const m=a+(b-a)*j/n;if(m>=a+1.38&&m<=b-1.38&&(spec||tableFits(at(m,d),guests))){if(!on)free.push(on=[m,m]);on[1]=m;}else on=null;}
+      for(let j=0;j<=n;j++){const m=a+(b-a)*j/n;if(m>=a+1.38&&m<=b-1.38&&tableFits(at(m,d),guests)){if(!on)free.push(on=[m,m]);on[1]=m;}else on=null;}
       for(const [f,l] of free)for(let j=0,q=floor((l-f)/2.6)+1;j<q;j++){const p=at(q>1?f+(l-f)*j/(q-1):(f+l)/2,d);if(++limit>cap)continue;tabs++;seats+=guests;seat.tables.push([p[0],.05,p[1],0]);for(let e=0;e<guests;e++){const r=e*2/guests*PI;seat.table.push([p[0]+sin(r)*1.02,.05,p[1]+cos(r)*1.02,r+PI]);}}
     }
     if(zone==='balc')for(const q of [.05,.95]){const p=P(q,d0+.3);if(clear(p[0],p[1],.3))boxIn(world,.28,foot,.28,p[0],foot/2,p[1],look.post);}
@@ -431,7 +459,8 @@ function build(){
     const places=seat[kind]?.slice(begin)||[],tablePlaces=seat.tables.slice(bt);
     const name=cfg.name||(spec?'قسم '+zone.slice(1)+'-'+(k+1):names[zone]+' '+(t*n+k+1));
     const signature=JSON.stringify([kind,seats,places,tablePlaces,kind==='ga'?pos:[]]);
-    entries.push({key,zone,name,flat,spec,band:t,column:k,at,range,lim,start:d0,end:d0+rows*ROW,rows,y0,rise,rowNumbers,gridCols,kind:vacant?'void':kind,count:seats,tabs,limit,places,tablePlaces,signature});
+    const radius=spec?spec.type==='curved'?max(4,spec.width*.85):0:arcRadius||0;
+    entries.push({key,zone,name,flat,spec,radius,band:t,column:k,at,range,lim,start:d0,end:d0+rows*ROW,rows,y0,rise,rowNumbers,gridCols,kind:vacant?'void':kind,count:seats,tabs,limit,places,tablePlaces,signature});
 
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals();
     const m=put(new T.Mesh(g,none?ghost:skin),!none&&rise);
@@ -449,7 +478,13 @@ function build(){
   for(const e of linked){
     const none=e.kind==='void'||e.kind==='off',cfg=S.info[e.key];
     const tone=tint(cfg?.color||0x808ca5).lerp(tint(0xffffff),.62);
-    const g=savedGeometry(T,e.linked.slot.polygon,e.linked.prof,tone,edge);
+    const {slot,prof}=e.linked;
+    const doors=prof.underside?[]:spots.flatMap((p,i)=>{
+        const type=S.items[i].type;
+        return type==='door'||type==='exit'?[{x:p.x,y:p.z,r:p.r,type}]:[];
+    });
+    const steps=prof.frame&&builderEdges(slot.polygon.map(([x,y])=>({x,y})),prof.frame,prof.rows,doors,1);
+    const g=savedGeometry(T,slot.polygon,prof,tone,edge,steps);
     const mesh=put(new T.Mesh(g,S.tab==='layers'||none?ghost:skin),!!e.rise);
     mesh.userData={key:e.key,kind:e.kind,none,flat:e.flat,text:e.name+' · '+(none?'مساحة فارغة':F(e.count))};
     mesh.visible=!none||!inside;
@@ -674,6 +709,7 @@ root.addEventListener('click',e=>{
 });
 for(const [id,f] of [['hbW',v=>stretch(v/(box2().x1-box2().x0),1)],['hbL',v=>stretch(1,v/(box2().z1-box2().z0))],['hbH',v=>S.h=v],['hbS',v=>{S.keepStage=false;S.stage.w=v}],['hbC',v=>S.cols=v],['hbP',v=>S.per=v]])$(id).addEventListener('input',e=>{f(+e.target.value);refresh();});
 function stretch(a,b){
+  if(S.linked)anchorProps(S,spots,a,b);
   if(S.shape==='round'){S.shape='oval';}
   S.w*=a;S.l*=b;ring=S.shape==='free'?ring.map(p=>({x:p.x*a,z:p.z*b,b:p.b})):make(S.shape,S.w,S.l);
 }
@@ -985,7 +1021,7 @@ document.addEventListener('keydown',ev=>{if(ev.target.closest('#fineHall')||ev.t
 let movingSlider=false;
 for(const slider of all('input[type=range]')){slider.addEventListener('pointerdown',()=>movingSlider=true);slider.addEventListener('lostpointercapture',()=>{movingSlider=false;commit()})}
 function openSaved(){
-    layout=readLayout(hall);
+    layout=readLayout(hall,inferBuilderArc);
     restore(JSON.stringify({state:layout.state,ring:layout.ring}));
 }
 if (hall.hallDesign||hall.stands?.length) {

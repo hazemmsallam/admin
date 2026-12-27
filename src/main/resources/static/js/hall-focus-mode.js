@@ -365,6 +365,25 @@
     var zoomReset = document.getElementById("canvasZoomReset");
     var zoomPercent = 100;
     var hallZoom = 100;
+    // Let the browser composite a single scaled plan instead of changing the
+    // computed font, border and position of thousands of seats on every tick.
+    var frame = null;
+    function prepareLargePlan() {
+        if (frame || canvas.getElementsByClassName("seat-chip").length < 2000) return;
+        frame = document.createElement("div");
+        frame.className = "hall-zoom-frame";
+        canvas.before(frame);
+        frame.appendChild(canvas);
+        canvas.addEventListener("hall-canvas-size", sizeFrame);
+        sizeFrame();
+        canvas.style.zoom = "";
+    }
+    prepareLargePlan();
+    function sizeFrame() {
+        var scale = zoomPercent / 100;
+        frame.style.width = parseFloat(canvas.style.width) * scale + "px";
+        frame.style.height = parseFloat(canvas.style.height) * scale + "px";
+    }
 
     function setZoom(percent, center) {
         percent = Math.max(Number(zoomInput.min), Math.min(1000, Math.round(percent)));
@@ -376,7 +395,14 @@
         var y = center ? center.y : (viewY - before.top) * 100 / zoomPercent;
 
         zoomPercent = percent;
-        canvas.style.zoom = percent / 100;
+        prepareLargePlan();
+        if (frame) {
+            sizeFrame();
+            canvas.style.transform = "scale(" + percent / 100 + ")";
+            canvas.classList.toggle("seat-overview", percent < 65);
+        } else {
+            canvas.style.zoom = percent / 100;
+        }
         zoomInput.value = percent;
         zoomInput.setAttribute("aria-valuetext", percent + "%");
         zoomReset.textContent = percent + "%";
@@ -385,7 +411,14 @@
         shell.scrollTop += after.top + y * percent / 100 - viewY;
     }
 
-    zoomInput.addEventListener("input", function () { setZoom(zoomInput.valueAsNumber); });
+    var zoomFrame;
+    zoomInput.addEventListener("input", function () {
+        if (!frame) { setZoom(zoomInput.valueAsNumber); return; }
+        if (!zoomFrame) zoomFrame = requestAnimationFrame(function () {
+            zoomFrame = null;
+            setZoom(zoomInput.valueAsNumber);
+        });
+    });
     document.getElementById("canvasZoomOut").addEventListener("click", function () { setZoom(zoomPercent - 25); });
     document.getElementById("canvasZoomIn").addEventListener("click", function () { setZoom(zoomPercent + 25); });
     zoomReset.addEventListener("click", function () { setZoom(100); });

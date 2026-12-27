@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {hallPayload} from '../../main/resources/static/js/hall-builder-layout.js';
+import {layoutEntries,readLayout,anchorProps,inventoryNames} from '../../main/resources/static/js/hall-shared.js';
+import {prepare,project,validateEdits,identity} from '../../main/resources/static/js/hall-precision.js';
+
+const u=[[-6,-4],[6,-4],[6,6],[1,6],[1,0],[-1,0],[-1,6],[-6,6]];
+const rect=[[-6,-4],[6,-4],[6,6],[-6,6]];
+function build(kind,zone='rear',r=0,shape=u,hall={}){
+    const entry={kind,key:'a',name:'Wing',zone,band:0,column:0,range:()=>[-5,5],lim:()=>[-5,5],
+        start:1,end:5,at:(x,d)=>[x,d],rows:4,y0:1,rise:.3,places:[],tablePlaces:[],rowNumbers:[],count:0};
+    if(kind==='num'){
+        entry.places=[[-4,1,3,0],[4,1,3,0]];
+        entry.count=2;entry.rowNumbers=[0,0];
+    }
+    if(kind==='ga')entry.count=101;
+    if(kind==='table'){
+        entry.tablePlaces=[[-3,0,3,0],[3,0,3,0]];
+        entry.places=entry.tablePlaces.flatMap(([x])=>[[x,0,2,0],[x,0,4,0]]);
+        entry.count=4;
+    }
+    const line=shape.map(([x,z])=>({x,z,b:0}));
+    return hallPayload({hall,state:{rows:'line',info:{a:{guests:2,color:'#abcdef',chairShape:'square'}}},
+        line,ring:line,stage:{r,form:'none'},entries:[entry],names:{[zone]:'Stand'},spots:[],height:7,colors:{}});
+}
+function reopen(data){
+    const ids=new Map(data.sections.map((s,i)=>[s.clientKey,s.id=i+1]));
+    data.seats.forEach((s,i)=>{s.id=i+1;s.sectionId=ids.get(s.sectionKey)});
+    data.layoutObjects.forEach((t,i)=>{t.id=i+1;t.sectionId=ids.get(t.sectionKey)});
+    return readLayout(data);
+}
+function edit(hall,update){
+    const layout=reopen(hall),state=layout.state;
+    update(state);
+    const entries=layoutEntries(layout,state);
+    prepare(entries);
+    return hallPayload({hall,state,layout,line:layout.ring,ring:layout.ring,stage:state.stage,
+        entries:project(entries,state.precision),names:{},spots:[],height:7,colors:{}});
+}
+test('turning a saved terrace into seats or an empty section drops the derived GA tiering',()=>{
+    for(const mode of ['num','off']){
+        const data=build('ga','rear',0,rect);
+        data.sections[0].tiering={mode:'TERRACE',setting:'INDOOR',angle:0};
+        const saved=edit(data,s=>{s.kindOf['p1-0-0']=mode;s.info['p1-0-0'].qty=2});
+        assert.equal(saved.sections[0].bookingMode,mode==='num'?'SEATED':'EMPTY');
+        assert.equal(saved.sections[0].tiering,undefined);
+        assert.equal(saved.stands[0].tiering.mode,'TIERED');
+        assert.equal(saved.seats.length,mode==='num'?2:0);
+    }
+});
+test('replacing tables creates fresh keys while a normal save preserves keys and IDs',()=>{
+    const original=build('table','floor',0,rect);
+    const saved=edit(original,()=>{});
+    assert.deepEqual(saved.layoutObjects.map(t=>[t.id,t.tableKey]),original.layoutObjects.map(t=>[t.id,t.tableKey]));
+    const replacement=build('table','floor',0,rect,saved);
+    for(const t of replacement.layoutObjects){
+        assert.ok(!saved.layoutObjects.some(o=>o.tableKey===t.tableKey));
+        assert.equal(replacement.seats.filter(s=>s.tableKey===t.tableKey).length,2);
+    }
+});
+test('emptying and refilling two sections across saves keeps the first section’s numbers after a reorder',()=>{
+    let data=build('num','floor',0,rect);
+    const [section]=data.sections;
+    const half=right=>section.points.map(p=>({...p,x:right?Math.max(192,p.x):Math.min(192,p.x)}));
+    data.sections=[{...section,name:'A',points:half(false)},{...section,clientKey:'b',name:'B',points:half(true)}];
+    data.seats[1].sectionKey='b';
+    const refillFirst=s=>{s.kindOf['p1-0-0']='num';s.info['p1-0-0'].qty=2};
+    const emptyFirst=s=>{s.kindOf['p1-0-0']='off'};
+    data=edit(edit(data,emptyFirst),refillFirst);
+    const retained=data.seats.filter(s=>s.sectionName==='A').map(s=>s.label);
+    assert.equal(retained.length,2);
+    data.sections.reverse();
+    const saved=edit(edit(data,emptyFirst),refillFirst);
+    assert.equal(saved.seats.length,4);
+    assert.equal(new Set(saved.seats.map(s=>s.label)).size,4);
+    assert.deepEqual(saved.seats.filter(s=>s.sectionName==='A').map(s=>s.label),retained);
+});
+test('row codes fit eight characters even on large and split sections',()=>{
+    const names=inventoryNames({},[]);
+    const codes=new Set();
+    for(const prefix of ['S10-10','P100-10','S1000-24P3']){
+        const code=names.section(prefix,'R');
+        for(let row=0;row<30;row++){
+            const key=code(row);
+            assert.ok(key.length<=8);
+            assert.equal(code(row),key);
+            assert.ok(!codes.has(key));
+            codes.add(key);
+        }
+    }
+});
+test('side tiers increase toward the wall with the stage on any of four sides',()=>{
+    for(const r of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+        for(const [zone,side] of [['left',-1],['right',1]]){
+            const layout=reopen(build('num',zone,r,rect));
+            const [{linked:{prof}}]=layoutEntries(layout,layout.state);
+            const wall=[side*Math.cos(r),-side*Math.sin(r)];
+            assert.ok(prof.depth(wall)>prof.depth([0,0]));
+        }
+    }
+});
+test('disconnected U wings keep separate surface ownership, chair settings and labels',()=>{
+    const data=build('num');
+    assert.deepEqual(data.stands.map(s=>s.key),['hall-rear','hall-rear-2']);
+    assert.equal(data.sections.length,2);
+    assert.equal(data.seats.length,2);
+    assert.equal(new Set(data.seats.map(s=>s.label)).size,2);
+    for(const section of data.sections){
+        const chair=data.seats.find(s=>s.sectionKey===section.clientKey);
+        assert.equal(chair.standKey,section.surfaceKey);
+        assert.equal(section.color,'#abcdef');
+        assert.equal(data.hallDesign.scene.chairShapes[section.name],'square');
+    }
+    assert.equal(reopen(data).blocks.length,2);
+});
+test('split admission never duplicates capacity and empty partition boundaries survive',()=>{
+    const data=build('ga');
+    assert.deepEqual(data.sections.map(s=>s.capacity).sort(),[50,51]);
+    assert.deepEqual(build('off').sections.map(s=>s.bookingMode),['EMPTY','EMPTY']);
+});
+test('each table stays with all its own seats on its side of the cut',()=>{
+    const data=build('table','floor');
+    assert.equal(data.layoutObjects.length,2);
+    assert.equal(new Set(data.seats.map(s=>s.label)).size,4);
+    for(const table of data.layoutObjects){
+        const members=data.seats.filter(s=>s.tableKey===table.tableKey);
+        assert.equal(members.length,2);
+        assert.ok(members.every(s=>s.sectionKey===table.sectionKey));
+    }
+});
+test('only unchanged saved chairs get half a pixel of obstacle clearance tolerance',()=>{
+    const layout=reopen(build('num','floor',0,rect)),state=layout.state,edits=state.precision;
+    const check=()=>{
+        const entries=layoutEntries(layout,state);
+        prepare(entries);
+        validateEdits(project(entries,edits),edits,(x,z,m,pad)=>pad===.5/24);
+    };
+    check();
+    edits.chairs['p1-0-0:0:0']={dx:.1};
+    assert.throws(check,/عائق/);
+    edits.chairs={};edits.shapes.p1={...identity(),dx:.1};
+    assert.throws(check,/عائق/);
+    edits.shapes={};state.info['p1-0-0'].resize=true;
+    assert.throws(check,/عائق/);
+});
+
+test('enlarging a saved hall fixes columns in metres and slides doors only along their normal',()=>{
+    const state={items:[{},{},{}],w:30,l:40};
+    const spots=[{x:5,z:-4,r:.5},{x:15,z:3,r:Math.PI/2,on:true},{x:-2,z:20,r:0,on:true}];
+    anchorProps(state,spots,32/30,42/40);
+    const positions=state.items.map(o=>[o.u*16,o.v*21].map(x=>Math.round(x*100)/100));
+    assert.deepEqual(positions,[[5,-4],[16,3],[-2,21]]);
+});

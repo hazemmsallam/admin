@@ -62,7 +62,7 @@
         <section class="collection">
             <div class="collection-head"><h2>Event lineup</h2><a th:href="@{/events}">All events <svg class="glyph g-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
             <a class="event-row" th:each="e : ${lineup}" th:href="@{/events/{id}(id=${e.id()})}">
-                <span class="thumbnail" th:attr="data-category=${e.category()}"><img th:if="${!#strings.isEmpty(e.imageUrl())}" th:src="${e.imageUrl()}" alt=""/></span>
+                <span class="thumbnail" th:attr="data-category=${e.category()}"><img th:if="${!#strings.isEmpty(e.imageUrl())}" th:src="${@posterPreview.url(e.imageUrl())}" alt=""/></span>
                 <div translate="no"><strong th:text="${e.name()}"></strong><small th:text="${e.hallName()}"></small></div>
                 <time th:if="${e.startAt()!=null}" th:datetime="${e.startAt()}" th:text="${e.startAt()}"></time>
                 <span class="state" th:data-status="${e.status()}" th:text="${e.status()}"></span>

@@ -204,7 +204,9 @@ public class HallController {
 
     private String writeJsonOrEmpty(Object value) {
         try {
-            return objectMapper.writeValueAsString(value != null ? value : java.util.List.of());
+            // These JSON blocks are read as raw script text by the HTML parser.
+            return objectMapper.writeValueAsString(value != null ? value : java.util.List.of())
+                    .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026");
         } catch (Exception ex) {
             return "[]";
         }

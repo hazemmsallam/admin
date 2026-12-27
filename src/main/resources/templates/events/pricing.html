@@ -31,7 +31,7 @@
                 </fieldset>
                 <table class="table">
                     <thead>
-                    <tr><th>Section</th><th>Type</th><th style="width:180px">Price</th><th>Currency</th></tr>
+                    <tr><th>Section</th><th>Type</th><th style="width:180px"><span>Price</span> (JOD)</th></tr>
                     </thead>
                     <tbody>
                     <tr th:each="row, i : *{sections}">
@@ -48,10 +48,6 @@
                         <td>
                             <input type="number" step="0.01" min="0"
                                    th:field="*{sections[__${i.index}__].price}"/>
-                        </td>
-                        <td>
-                            <input type="text" maxlength="8" style="width:80px"
-                                   th:field="*{sections[__${i.index}__].currency}"/>
                         </td>
                     </tr>
                     </tbody>

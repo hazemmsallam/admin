@@ -18,7 +18,7 @@
             <h2 class="group-title" id="basics"><b>01</b> Event details</h2>
             <div class="field">
                 <label for="name">Event name</label>
-                <input type="text" id="name" th:field="*{name}"/>
+                <input type="text" id="name" maxlength="255" th:field="*{name}"/>
                 <div class="err" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">error</div>
             </div>
             <div class="field">
@@ -30,7 +30,8 @@
             </div>
             <div class="field">
                 <label for="description">Description</label>
-                <textarea id="description" rows="4" th:field="*{description}"></textarea>
+                <textarea id="description" rows="4" maxlength="2000" th:field="*{description}"></textarea>
+                <div class="err" th:errors="*{description}"></div>
             </div>
             <div class="field">
                 <label for="posterFile">Poster image</label>
@@ -52,7 +53,7 @@
                              ? 'display:block;width:220px;max-width:100%'
                              : 'display:none;width:220px;max-width:100%'">
                         <img id="posterPreview"
-                             th:attr="src=${event.imageUrl}"
+                             th:attr="src=${@posterPreview.url(event.imageUrl)}"
                              alt="Poster preview"
                              style="width:100%;height:auto;border-radius:8px;border:1px solid var(--line);display:block"/>
                         <div id="posterCaption" class="hint" style="margin-top:4px;text-align:center">Current poster</div>
@@ -62,8 +63,9 @@
             <div class="row">
                 <div class="field">
                     <label for="category">Category</label>
-                    <input type="text" id="category" th:field="*{category}"
+                    <input type="text" id="category" maxlength="80" th:field="*{category}"
                            placeholder="Concert, Theatre, Sports..."/>
+                    <div class="err" th:errors="*{category}"></div>
                 </div>
                 <div class="field">
                     <label for="tags">Tags</label>
@@ -204,6 +206,7 @@
         const wrap = document.getElementById('posterPreviewWrap');
         const caption = document.getElementById('posterCaption');
         const status = document.getElementById('posterStatus');
+        const imageRoot = /*[[@{/halls/images/}]]*/ '/halls/images/';
         const uploadUrl = /*[[@{/events/upload-image}]]*/ '/events/upload-image';
         if (!fileInput || !urlInput || !preview || !wrap) return;
 
@@ -226,9 +229,19 @@
             }
         }
 
-        function showPreview(src, label) {
+        function previewSource(src, uploaded) {
+            try {
+                const url = new URL(src, document.baseURI);
+                const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+                const file = /^\/uploads\/([0-9a-f]{32}\.(?:jpg|png|webp|gif))$/.exec(url.pathname);
+                if (file && (uploaded || local || src.startsWith('/uploads/'))) return imageRoot + file[1];
+            } catch (_) { /* Incomplete URL while typing. */ }
+            return src;
+        }
+
+        function showPreview(src, label, uploaded = false) {
             if (src) {
-                preview.src = src;
+                preview.src = previewSource(src, uploaded);
                 wrap.style.display = 'block';
                 if (caption && label) caption.textContent = label;
             } else {
@@ -258,7 +271,7 @@
                 }
                 urlInput.value = json.url;
                 clearLocalPreview();
-                showPreview(json.url, 'Uploaded');
+                showPreview(json.url, 'Uploaded', true);
                 status.textContent = 'Uploaded. URL saved in the field below.';
             } catch (err) {
                 status.textContent = 'Upload failed: ' + err.message;

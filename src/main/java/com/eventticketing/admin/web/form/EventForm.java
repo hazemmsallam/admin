@@ -9,10 +9,13 @@ import lombok.Data;
 public class EventForm {
 
     @NotBlank
+    @Size(max = 255)
     private String name;
 
+    @Size(max = 2000)
     private String description;
 
+    @Size(max = 80)
     private String category;
 
     /** URL of the poster image shown on event cards and the event detail hero. */

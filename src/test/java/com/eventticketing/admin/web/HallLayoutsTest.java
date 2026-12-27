@@ -70,6 +70,31 @@ class HallLayoutsTest {
                 .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
     }
 
+    @Test void previewUploadedPostersThroughAdminWithoutChangingTheSavedUrl() throws Exception {
+        String file = "0123456789abcdef0123456789abcdef.png";
+        String saved = "http://localhost:8082/uploads/" + file;
+        String preview = "src=\"/halls/images/" + file + "\"";
+        String event = EVENT.replace("\"id\":2", "\"id\":2,\"imageUrl\":\"" + saved + "\"");
+        read("/events", "[" + event + "]");
+        read("/events/2", event);
+        read("/events/2", event);
+        read("/organizers", "[]");
+        read("/halls", "[" + HALL + "]");
+        mvc.perform(get("/events")).andExpect(content().string(containsString(preview)));
+        mvc.perform(get("/events/2")).andExpect(content().string(containsString(preview)));
+        mvc.perform(get("/events/2/edit")).andExpect(content().string(containsString(preview)))
+                .andExpect(content().string(containsString("value=\"" + saved + "\"")));
+    }
+
+    @Test void relativePostersAndExternalImagesHaveSeparateSources() throws Exception {
+        String file = "0123456789abcdef0123456789abcdef.webp";
+        String upload = "/uploads/" + file;
+        String external = "https://media.example.org" + upload;
+        read("/events", "[{\"id\":2,\"imageUrl\":\"" + upload + "\"},{\"id\":3,\"imageUrl\":\"" + external + "\"}]");
+        mvc.perform(get("/events")).andExpect(content().string(containsString("src=\"/halls/images/" + file + "\"")))
+                .andExpect(content().string(containsString("src=\"" + external + "\"")));
+    }
+
     @Test void pastEventsKeepTheirPublishedStatusAndShowThatSalesAreClosed() throws Exception {
         String ended = """
                 {"id":2,"name":"Recital","status":"PUBLISHED","endAt":"2000-01-01T00:00:00Z"}
@@ -109,6 +134,13 @@ class HallLayoutsTest {
                 .andExpect(content().string(not(containsString("/halls/9/layouts/default"))))
                 .andExpect(content().string(containsString("/halls/9/layouts/clone")))
                 .andExpect(content().string(containsString("In use")));
+    }
+
+    @Test void sectionNamesAreTextInEmbeddedJson() throws Exception {
+        read("/halls/9", LAYOUT.replace("Balcony", "Balcony <A> & B"));
+        read("/halls/9/layouts", LAYOUTS);
+        mvc.perform(get("/halls/9")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Balcony \\u003cA\\u003e \\u0026 B")));
     }
 
     @Test void copyTargetsTheSpecificSourceAndOpensItsNewEditor() throws Exception {
@@ -227,6 +259,8 @@ class HallLayoutsTest {
         backend.expect(requestTo(API + "/events/2/pricing")).andExpect(method(HttpMethod.PUT))
                 .andRespond(withSuccess(EVENT, MediaType.APPLICATION_JSON));
         mvc.perform(get("/events/2/pricing")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("(JOD)")))
+                .andExpect(content().string(not(containsString("sections[0].currency"))))
                 .andExpect(content().string(containsString("Balcony")))
                 .andExpect(content().string(containsString("/halls/9")));
         mvc.perform(post("/events/2/pricing").with(csrf()).param("sections[0].sectionId","17")

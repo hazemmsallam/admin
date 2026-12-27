@@ -216,6 +216,7 @@
     const roomDesign=JSON.parse(document.getElementById('venueV2Button')?.dataset.room||'null');
     function byHand() { return editing && !stadiumDesign && !roomDesign; }
     var selection = [];
+    var selectedChips = new Set();
     var primary = null;
     var structureChanged = false; // seats added/removed -> Cancel must reload
     var bridgeListeners = [];
@@ -373,29 +374,34 @@
     }
 
     // --- Selection -----------------------------------------------------------
-    function isSelected(el) { return selection.indexOf(el) !== -1; }
+    function isSelected(el) { return selectedChips.has(el); }
     function setSelection(list) {
+        // Geometry is unchanged. Only repaint seats entering or leaving the selection.
+        var next = new Set(list);
+        selectedChips.forEach(function (el) {
+            if (!next.has(el)) el.classList.remove("selected");
+        });
+        next.forEach(function (el) {
+            if (!selectedChips.has(el)) el.classList.add("selected");
+        });
+        selectedChips = next;
         selection = list;
         primary = list.length ? list[list.length - 1] : null;
-        chips.forEach(render);
         refreshInspector();
         notifyBridge("selection");
     }
     function setSelectionIfChanged(list) {
         if (list.length === selection.length && list.every(function (el) {
-            return selection.indexOf(el) !== -1;
+            return selectedChips.has(el);
         })) {
             return;
         }
         setSelection(list);
     }
     function toggleInSelection(el) {
-        var i = selection.indexOf(el);
-        if (i === -1) { selection.push(el); primary = el; }
-        else { selection.splice(i, 1); primary = selection.length ? selection[selection.length - 1] : null; }
-        chips.forEach(render);
-        refreshInspector();
-        notifyBridge("selection");
+        setSelection(isSelected(el)
+            ? selection.filter(function (seat) { return seat !== el; })
+            : selection.concat(el));
     }
     function refreshInspector() {
         refreshGridCapacity();
@@ -614,12 +620,10 @@
         });
         var next;
         if (marquee.subtractive) {
-            next = marquee.base.filter(function (el) { return hits.indexOf(el) === -1; });
+            var excluded = new Set(hits);
+            next = marquee.base.filter(function (el) { return !excluded.has(el); });
         } else if (marquee.additive) {
-            next = marquee.base.slice();
-            hits.forEach(function (el) {
-                if (next.indexOf(el) === -1) { next.push(el); }
-            });
+            next = Array.from(new Set(marquee.base.concat(hits)));
         } else {
             next = hits;
         }
@@ -814,6 +818,7 @@
         canvas.dataset.h = String(H);
         canvas.style.width = W + "px";
         canvas.style.height = H + "px";
+        canvas.dispatchEvent(new Event("hall-canvas-size"));
         if (hall3dHost) {
             hall3dHost.dataset.w = String(W);
             hall3dHost.dataset.h = String(H);
@@ -3391,6 +3396,14 @@
         return null;
     }
 
+    // A batch must see the current keys, including draft IDs replaced on save.
+    function batchLookup(items) {
+        if (!items || items.length < 4) return findByKey;
+        var index = new Map();
+        chips.forEach(function (chip) { index.set(ensureSeatKey(chip._st), chip); });
+        return function (key) { return index.get(key); };
+    }
+
     window.HallSeatEditor = {
         getState: snapshot,
         planSectionMove: (sections, selection) => planSectionMove(stands, sections, selection),
@@ -3414,7 +3427,7 @@
         },
         select: function (keys) {
             var seen = {};
-            var list = (keys || []).map(findByKey).filter(function (el) {
+            var list = (keys || []).map(batchLookup(keys)).filter(function (el) {
                 if (!el) { return false; }
                 var key = ensureSeatKey(el._st);
                 if (seen[key]) { return false; }
@@ -3640,8 +3653,9 @@
         applySeatSectionPatch: function (patches, options) {
             if (!byHand()) { return false; }
             var changed = false;
+            var lookup = batchLookup(patches);
             (patches || []).forEach(function (patch) {
-                var el = findByKey(patch.key);
+                var el = lookup(patch.key);
                 if (!el) { return; }
                 var section = typeof patch.section === "string" ? patch.section : "";
                 if (el._st.section === section && el._st.sectionKey === patch.sectionKey) { return; }
@@ -3659,8 +3673,9 @@
             if (!byHand()) { return false; }
             var changed = false;
             var changedStates = [];
+            var lookup = batchLookup(patches);
             (patches || []).forEach(function (patch) {
-                var el = findByKey(patch.key);
+                var el = lookup(patch.key);
                 if (!el) { return; }
                 if (typeof patch.x === "number" && isFinite(patch.x)) {
                     el._st.x = Math.round(patch.x);

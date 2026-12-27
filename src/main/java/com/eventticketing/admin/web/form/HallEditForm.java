@@ -1,6 +1,7 @@
 package com.eventticketing.admin.web.form;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
@@ -8,8 +9,10 @@ import lombok.Data;
 public class HallEditForm {
 
     @NotBlank
+    @Size(max = 255)
     private String name;
 
+    @Size(max = 255)
     private String address;
     private String googleMapsUrl;
 

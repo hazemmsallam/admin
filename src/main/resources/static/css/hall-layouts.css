@@ -1,3 +1,15 @@
+.hall-zoom-frame {
+    margin: 0 auto;
+    overflow: clip;
+    overflow-clip-margin: 32px;
+}
+.hall-page.is-section-focus .hall-zoom-frame { margin: 0; }
+.hall-zoom-frame > .seat-canvas { margin: 0; transform-origin: 0 0; }
+.hall-zoom-frame .seat-overview .seat-chip {
+    font-size: 0;
+    border-radius: 2px;
+    box-shadow: none;
+}
 .layout-library h2 { margin:0; font-size:1.12rem; }
 .layout-library p { margin:4px 0 0; color:var(--muted); font-size:.88rem; }
 .layout-library :is(.library-header,.library-actions,li) { display:flex; flex-wrap:wrap; align-items:center; gap:12px; justify-content:space-between; }

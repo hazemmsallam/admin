@@ -1964,7 +1964,7 @@
         var toleranceX = 7 * (parseInt(canvas.dataset.w, 10) || 900) / Math.max(1, rect.width);
         var toleranceY = 7 * (parseInt(canvas.dataset.h, 10) || 600) / Math.max(1, rect.height);
         var unitsX = toleranceX / 7, unitsY = toleranceY / 7;
-        var shell = canvas.parentElement;
+        var shell = canvas.closest(".seat-canvas-shell") || canvas.parentElement;
         var scrollX = shell.scrollLeft, scrollY = shell.scrollTop;
         var base = groupedBaseline(movers, { carrySectionSeats: true });
         var minX = Math.min(box.minX, ...base.seats.map(function (q) { return q.x; }),

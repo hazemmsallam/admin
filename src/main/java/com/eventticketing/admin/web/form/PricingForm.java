@@ -16,7 +16,6 @@ public class PricingForm {
         private Long sectionId;
         private String name;
         private String bookingMode;
-        private String currency;
         private java.math.BigDecimal price;
     }
 }

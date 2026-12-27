@@ -328,7 +328,6 @@ public class EventController {
                 row.setSectionId(section.id());
                 row.setName(section.name());
                 row.setBookingMode(section.bookingMode());
-                row.setCurrency(section.currency());
                 // Prefill with this event's configured price; blank until the admin sets one,
                 // because a section has no price of its own.
                 row.setPrice(pricedBySection.get(section.id()));

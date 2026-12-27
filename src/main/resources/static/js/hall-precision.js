@@ -99,7 +99,7 @@ export function inside([x,z],polygon) {
     }
     return yes;
 }
-function nearEdge([x,z],poly,tolerance){
+export function nearEdge([x,z],poly,tolerance){
     return poly.some(([a,b],i)=>{
         const [c,d]=poly[(i+1)%poly.length],u=c-a,v=d-b;
         const t=Math.max(0,Math.min(1,((x-a)*u+(z-b)*v)/(u*u+v*v||1)));
@@ -135,8 +135,8 @@ function validateSurfaces(entries,outline){
         const poly=first.linked?first.linked.slot.outline.map(first.surface):first.spec?border({...first,lim:first.range}).map(first.surface):null;
         const polys=poly?[poly]:group.map(e=>e.polygon);
         const box=bounds(polys.flat());
-        if(poly&&outline&&(!first.linked||first.changed)&&poly.some(p=>!inside(p,outline)&&!nearEdge(p,outline,.02)))
-            throw Error('السطح «'+(first.spec?.name||first.name)+'» يتجاوز حدود القاعة.');
+        if(poly&&outline&&poly.some(p=>!inside(p,outline)&&!nearEdge(p,outline,.02)))
+            throw Error('السطح «'+(first.spec?.name||first.linked?.slot.stand.name||first.name)+'» يتجاوز حدود القاعة.');
         for(const other of previous){
             if(!poly&&!other.custom||first.linked&&!first.changed&&other.fixed)continue;
             const b=other.box;
@@ -148,7 +148,7 @@ function validateSurfaces(entries,outline){
     }
 }
 export function validateEdits(entries,edits,clear,outline){
-    if(entries.some(e=>e.spec||e.linked&&edits.shapes[e.zone]))validateSurfaces(entries,outline);
+    if(entries.some(e=>e.spec||e.linked))validateSurfaces(entries,outline);
     const buckets=new Map(), labels=new Set();
     for(const e of entries){
         for(const corners of [e.surface.handles,e.handles]){
@@ -171,11 +171,14 @@ export function validateEdits(entries,edits,clear,outline){
         if(e.kind==='num'&&!e.count)throw Error('اترك مقعدًا واحدًا على الأقل أو حوّل القسم إلى فارغ.');
         if(e.kind==='ga'){
             // The dots illustrate the crowd. They have no seat identity.
-            if((e.spec||e.changed)&&e.live.length&&!e.live.some(({p})=>clear(p[0],p[2],.22)))
+            if(e.live.length&&!e.live.some(({p})=>clear(p[0],p[2],.22)))
                 throw Error('لا توجد مساحة خالية للدخول العام في «'+e.name+'».');
             continue;
         }
-        if(e.kind==='table'&&(e.spec||e.changed||e.linked&&!e.linked.same)&&e.tablePlaces.some(([x,,z])=>!clear(x,z,1.5)))
+        // Layout centres are stored at integer pixel offsets (24 px per metre).
+        // Only a round trip of the same inventory can introduce this uncertainty.
+        const rounding=e.linked?.same&&!e.changed&&!e.linked.resized ? .5/24 : 0;
+        if(e.kind==='table'&&e.tablePlaces.some(([x,,z])=>!clear(x,z,1.5,rounding)))
             throw Error('طاولة قريبة من عائق في «'+e.name+'».');
         for(const s of e.live){
             if(s.label){
@@ -184,7 +187,7 @@ export function validateEdits(entries,edits,clear,outline){
                 labels.add(id);
             }
             const [x,,z,,size]=s.p,changed=!!e.spec||e.changed||!!(e.linked&&!e.linked.same)||!!edits.chairs[s.id];
-            if(changed&&(!clear(x,z,.22*size)||!inside([x,z],e.polygon)))
+            if(!clear(x,z,.22*size,changed?0:rounding)||!inside([x,z],e.polygon))
                 throw Error('موقع خارج القسم أو قريب من عائق في «'+e.name+'».');
             const u=Math.floor(x),v=Math.floor(z);
             for(let i=u-1;i<=u+1;i++)for(let j=v-1;j<=v+1;j++){

@@ -22,7 +22,7 @@
     <section id="event-cards" aria-label="Events">
       <article class="event-tile" th:each="e : ${events}" th:data-date="${e.startAt()}" th:data-status="${e.status()}">
         <a class="event-cover" th:data-category="${e.category()}" th:href="@{/events/{id}(id=${e.id()})}" data-i18n-skip-label th:aria-label="${e.name()}">
-            <img th:if="${!#strings.isEmpty(e.imageUrl())}" th:src="${e.imageUrl()}" alt="" loading="lazy"/>
+            <img th:if="${!#strings.isEmpty(e.imageUrl())}" th:src="${@posterPreview.url(e.imageUrl())}" alt="" loading="lazy"/>
             <span class="state" th:data-status="${e.status()}" th:text="${e.status()}"></span>
             <span class="sales-ended" th:if="${e.endAt() != null and !e.endAt().isAfter(now)}">Ended · sales closed</span>
             <span class="featured" th:if="${e.featured() == true}">Featured</span>

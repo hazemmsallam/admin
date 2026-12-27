@@ -16,7 +16,7 @@
         <form th:object="${hall}" method="post" th:action="@{/halls/{id}(id=${id})}">
             <div class="field">
                 <label for="name">Name</label>
-                <input type="text" id="name" th:field="*{name}"/>
+                <input type="text" id="name" maxlength="255" th:field="*{name}"/>
                 <div class="err" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">error</div>
             </div>
             <div th:replace="~{halls/form :: venueLocation}"></div>

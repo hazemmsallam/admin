@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { OrbitControls } from "/vendor/three/OrbitControls.js";
 import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
 
-(function () {
+// Keep the 2D plan independent of WebGL until the user opens the preview.
+document.getElementById("view3d")?.addEventListener("click", function openPreview() {
     "use strict";
 
     var host = document.getElementById("hall3dCanvas");
@@ -45,7 +46,8 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
             powerPreference: "high-performance"
         });
     } catch (error) {
-        host.innerHTML = '<div class="hall-3d-error">3D preview is not available in this browser.</div>';
+        view3d.disabled = true;
+        view3d.textContent = "3D preview is not available in this browser.";
         return;
     }
 
@@ -139,9 +141,15 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
     rebuildSections(state);
     setCameraMode("perspective", true);
     resize();
-    renderer.setAnimationLoop(renderFrame);
-
-    var unsubscribe = editor.subscribe(function (nextState) {
+    var pendingPreview = false;
+    var unsubscribe = editor.subscribe(function (nextState, reason) {
+        if (reason === "subscribe") return;
+        if (isThreeView) syncPreview(nextState);
+        else pendingPreview = true;
+    });
+    updateSelectionStatus();
+    host.classList.toggle("editing", state.editing);
+    function syncPreview(nextState) {
         var dimensionsChanged = nextState.stagePoints !== state.stagePoints ||
             nextState.width !== state.width ||
             nextState.height !== state.height;
@@ -168,7 +176,7 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
         if (dimensionsChanged && isThreeView) {
             requestAnimationFrame(fitView);
         }
-    });
+    }
 
     viewPlan.addEventListener("click", function () { activateView(false); });
     view3d.addEventListener("click", function () { activateView(true); });
@@ -402,6 +410,11 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
 
     function updateSeatTransforms(nextState) {
         var selected = new Set(nextState.selectedKeys);
+        // Most saved seats already have an explicit section. Only legacy or
+        // unassigned seats need to test their centre against section polygons.
+        var colors = new Map((nextState.sections || []).map(function (section) {
+            return [section.key, new THREE.Color(parseSectionColor(section.color))];
+        }));
         var selectionIndex = 0;
 
         nextState.seats.forEach(function (seat, index) {
@@ -409,7 +422,8 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
             var yaw = -THREE.MathUtils.degToRad(seat.rot || 0);
             var seatWidth = Math.max(0.42, seat.w / PIXELS_PER_METER * 0.94);
             var seatDepth = Math.max(0.38, seat.h / PIXELS_PER_METER * 0.74);
-            var sectionColor = seatSectionColor(seat, nextState.sections);
+            var sectionColor = (seat.sectionKey && colors.get(seat.sectionKey))
+                || seatSectionColor(seat, nextState.sections);
 
             dummy.position.set(position.x, 0.43, position.z);
             dummy.rotation.set(0, yaw, 0);
@@ -508,7 +522,12 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
     }
 
     function activateView(showThree) {
+        if (showThree && pendingPreview) {
+            syncPreview(editor.getState());
+            pendingPreview = false;
+        }
         isThreeView = showThree;
+        renderer.setAnimationLoop(showThree ? renderFrame : null);
         planView.classList.toggle("hidden", showThree);
         threeView.classList.toggle("hidden", !showThree);
         threeToolbar.classList.toggle("hidden", !showThree);
@@ -928,9 +947,7 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
             }
         });
 
-        if (seat.sectionKey) {
-            match = (sections || []).find(s => s.key === seat.sectionKey) || match;
-        } else if (!match && seat.section) {
+        if (!seat.sectionKey && !match && seat.section) {
             const named = (sections || []).filter(s => s.name === seat.section);
             if (named.length === 1) match = named[0];
         }
@@ -1157,8 +1174,9 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
     }
 
     function updateSelectionStatus() {
+        var keys = new Set(state.selectedKeys);
         var selectedSeats = state.seats.filter(function (seat) {
-            return state.selectedKeys.indexOf(seat.key) !== -1;
+            return keys.has(seat.key);
         });
         if (selectedSeats.length === 1) {
             selectionStatus.translate = false;
@@ -1203,4 +1221,5 @@ import { RoundedBoxGeometry } from "/vendor/three/RoundedBoxGeometry.js";
         });
         renderer.dispose();
     }
-})();
+    activateView(true);
+}, {once: true});

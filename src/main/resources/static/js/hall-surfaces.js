@@ -1,4 +1,4 @@
-// A surface owns its geometry and available slots. Only filled slots become sections.
+// A surface owns its geometry and available slots. Explicit subdivisions survive as empty sections until filled.
 export const surfaceTypes={flat:'أرضية مسطّحة',tiered:'مدرّج مستقيم',curved:'مدرّج مقوّس'};
 export const isDynamic=key=>/^s[1-9]\d{0,5}$/.test(key);
 export function surfaceBands(key,s,rowDepth){

@@ -9,10 +9,9 @@
         <h1 translate="no" th:text="${event.name()}">Event</h1>
         <div>
             <a class="btn" th:href="@{/bookings(eventId=${event.id()})}">Bookings</a>
-            <a class="btn secondary" th:if="${event.status() == 'PUBLISHED' or event.status() == 'SOLD_OUT'}" th:href="@{/bookings/live(eventId=${event.id()})}">Live occupancy</a>
+            <a class="btn secondary" th:if="${event.status() == 'PUBLISHED' or event.status() == 'SOLD_OUT' or (event.hall() != null and event.hall().seated())}" th:href="@{/bookings/live(eventId=${event.id()})}">Live occupancy</a>
             <a class="btn secondary" th:if="${event.hall() != null and event.hall().seated()}" th:href="@{/events/{id}/appearance(id=${event.id()})}">Appearance</a>
             <a class="btn secondary" th:href="@{/events/{id}/tables(id=${event.id()})}">Table sales</a>
-            <a class="btn secondary" th:if="${event.hall() != null and event.hall().seated()}" th:href="@{/events/{id}/seat-blocks(id=${event.id()})}">Seat availability · إتاحة المقاعد</a>
             <a class="btn secondary" th:href="@{/events/{id}/ticket-inventory(id=${event.id()})}">Ticket inventory</a>
             <a th:href="@{/events/{id}/edit(id=${event.id()})}" class="btn secondary">Edit</a>
             <a th:href="@{/events/{id}/pricing(id=${event.id()})}" class="btn secondary">Pricing</a>
@@ -26,7 +25,7 @@
     <div class="card">
         <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
             <img th:if="${event.imageUrl() != null and !#strings.isEmpty(event.imageUrl())}"
-                 th:src="${event.imageUrl()}" alt="Poster"
+                 th:src="${@posterPreview.url(event.imageUrl())}" alt="Poster"
                  style="width:220px;max-width:100%;border-radius:10px;border:1px solid var(--line);object-fit:cover"/>
             <div style="flex:1;min-width:240px">
                 <p th:if="${event.tagline() != null and !#strings.isEmpty(event.tagline())}"

@@ -1,6 +1,34 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {stock, inventory, indexSnapshot, matches, placed} = require('../../main/resources/static/js/booking-live.js');
+const {stock, inventory, indexSnapshot, matches, placed, editable, groupFor, changes, reconcile} = require('../../main/resources/static/js/booking-live.js');
+
+test('management keeps sections independent and excludes booked, held and bundled chairs', () => {
+    const seat = {sectionId:2, status:'AVAILABLE', rowLabel:'A'};
+    const seats = [
+        {...seat, seatId:1}, {...seat, seatId:2, rowLabel:'B'}, {...seat, seatId:3, sectionId:3},
+        {...seat, seatId:4, status:'RESERVED', blocked:true},
+        {...seat, seatId:5, status:'RESERVED'}, {...seat, seatId:6, status:'BOOKED'},
+        {...seat, seatId:7, bundle:{}}, {...seat, seatId:8}
+    ];
+    const owners = new Map([[8, 91]]);
+    const allowed = seats.filter(s => editable(s, owners));
+    assert.equal(stock(seats[3]), 'blocked');
+    assert.deepEqual(allowed.map(s => s.seatId), [1,2,3,4]);
+    assert.deepEqual(groupFor(allowed,'row',seats[0]).map(s => s.seatId), [1,4]);
+    assert.deepEqual(groupFor(allowed,'section',null,2).map(s => s.seatId), [1,2,4]);
+    assert.deepEqual(groupFor(allowed,'section',null,12), []);
+    const chosen = new Map([[1,false],[2,false],[3,false],[4,true],[9,true]]);
+    owners.set(2, 92);
+    seats[2].blocked = true;
+    reconcile(chosen, {seats:new Map(seats.map(s => [s.seatId,s])),owners});
+    assert.deepEqual(changes(chosen), {close:[1], reopen:[4]});
+});
+
+test('a closed individual seat alongside whole tables never inflates the hold count', () => {
+    const plan = {seated:true, totalSeats:1, sections:[], seats:[{seatId:1, blocked:true, status:'RESERVED'}],
+        tables:[{sellingMode:'WHOLE_TABLE', seatIds:[], guestCapacity:2, status:'AVAILABLE'}]};
+    assert.deepEqual(inventory(plan,[]),{capacity:3,sold:0,held:0,free:2,missing:0,blocked:1});
+});
 
 const map = {
     seated: true, totalSeats: 4, availableCount: 1, reservedCount: 1, bookedCount: 1, missingTicketCount: 1,

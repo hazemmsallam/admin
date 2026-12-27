@@ -23,6 +23,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = "BOOKING_ADMIN_KEY=fixture-key")
@@ -57,6 +59,29 @@ class LiveBookingControllerTest {
     @Test @WithMockUser void pageLoadsWithoutBackendCalls() throws Exception {
         mvc.perform(get("/bookings/live")).andExpect(status().isOk()).andExpect(view().name("booking-live"))
                 .andExpect(content().string(not(containsString("fixture-key"))));
+    }
+
+    @Test @WithMockUser void seatActionsUseTheSameMapAndRequireCsrf() throws Exception {
+        String path = "/events/8/seat-blocks";
+        String target = "/bookings/live?eventId=8&mode=manage";
+        mvc.perform(get(path)).andExpect(redirectedUrl(target));
+        mvc.perform(post(path).param("seatIds","42").param("blocked","true"))
+                .andExpect(status().isForbidden());
+        for (boolean close : new boolean[]{true,false}) {
+            backend.reset();
+            backend.expect(requestTo(API + "/admin" + path))
+                    .andExpect(MockRestRequestMatchers.method(org.springframework.http.HttpMethod.PUT))
+                    .andExpect(MockRestRequestMatchers.header("X-Admin-Key", "fixture-key"))
+                    .andExpect(MockRestRequestMatchers.content().json("{\"blocked\":" + close + ",\"seatIds\":[42,43]}"))
+                    .andRespond(withSuccess("2", MediaType.APPLICATION_JSON));
+            mvc.perform(post(path).with(csrf()).param("seatIds","42,43").param("blocked",String.valueOf(close)))
+                    .andExpect(redirectedUrl(target)).andExpect(flash().attributeExists("success"));
+            backend.verify();
+        }
+        backend.reset();
+        backend.expect(requestTo(API + "/admin" + path)).andRespond(withServerError());
+        mvc.perform(post(path).with(csrf()).param("seatIds","42").param("blocked","true"))
+                .andExpect(redirectedUrl(target)).andExpect(flash().attributeExists("error"));
     }
 
     @Test @WithMockUser void liveSnapshotKeepsChairlessTableIdsAndRejectsInvalidIds() throws Exception {
