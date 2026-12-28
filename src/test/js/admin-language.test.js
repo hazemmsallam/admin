@@ -105,6 +105,14 @@ test('studio distinguishes seat assignment from event pricing in Arabic', () => 
     assert.match(t('Different service fees · choose one per ticket'), /رسوم خدمة/);
 });
 
+test('scheduling conflict keeps the other event ID in both languages', () => {
+    const {events, t} = page(new Map(), 'events');
+    const message = 'This hall is already scheduled for event #311 at this time. Choose another time or hall.';
+    assert.equal(t(message), message);
+    events.click();
+    assert.equal(t(message), 'يتعارض الموعد مع الفعالية رقم 311 في هذه القاعة. اختر موعدًا آخر أو قاعة أخرى.');
+});
+
 test('screen catalogs handle dynamic messages without changing a seat identifier', () => {
     for (const [catalog, text] of [
         ['studio','48 seats'], ['halls','Generated 32 seats.'], ['events','Section price · 45'],

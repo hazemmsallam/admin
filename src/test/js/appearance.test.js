@@ -2,6 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {venueLayout, presets, effective, sameProfile} = require('../../main/resources/static/js/appearance.js');
 
+test('the Inside preview receives room walls before the first sellable section exists', () => {
+    const scene={outline:[{x:20,y:20},{x:600,y:20},{x:600,y:400},{x:20,y:400}],height:7,props:[]};
+    for(const sections of [[],[{id:1,bookingMode:'EMPTY'}]]){
+        const layout=venueLayout({hallDesign:{scene},sections},presets.original);
+        assert.deepEqual(layout.sections,[]);
+        assert.equal(layout.layoutObjects.at(-1).viewerData.hallScene,scene);
+    }
+});
+
 test('one physical stand retains both sales sections in the live preview', () => {
     const stand = {key:'rear',name:'Rear',points:[],tiering:{mode:'TIERED',rise:8}};
     const layout = venueLayout({stands:[stand],sections:[{id:7},{id:8}],seats:[

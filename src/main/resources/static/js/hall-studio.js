@@ -24,6 +24,7 @@ const shapes={
 };
 shapes.round=shapes.oval;
 import {builderEdges,inferBuilderArc} from '../viewer/v1/seating-tiers.js';
+import {hallEntry} from '../viewer/v1/stage-guide.js';
 import {looks, hallProps} from '../viewer/v1/plugins/custom-hall-v1.js';
 const S={tab:'room',shape:'cut',w:30,l:38,h:7,rows:'line',cols:4,per:6,rear:true,side:false,balc:false,kind:'table',look:'classic',base:{},
   kindOf:{'floor-0-0':'num','floor-0-3':'num','floor-0-1':'table','floor-0-2':'table','floor-2-0':'ga','floor-2-1':'ga','floor-2-2':'ga','floor-2-3':'ga'},
@@ -581,7 +582,7 @@ function build(){
   const numbered=sum.num+sum.table,bits=[sum.table?F(sum.table)+' على '+tables(sum.tables):''].filter(Boolean);
   root.dataset.over=numbered>5000?'فوق حد الاستوديو الحالي للقاعات: 5,000 كرسي مرقّم':'';
   $('hbTotal').textContent=F(areaOf(line))+' م² · '+F(sum.blocks)+' بلوك · '+F(numbered)+(numbered&&numbered===sum.table?' كرسي مرقّم على '+tables(sum.tables):' كرسي مرقّم'+(bits.length?' (منهم '+bits.join(' و')+')':''))+(sum.ga?' · حوالي '+F(sum.ga)+' وقوف':'');
-  canvas.setAttribute('aria-label','مجسّم القاعة: '+$('hbTotal').textContent);pick=null;if(inside&&eye)inside=eye;marks(bb);note();draw();
+  canvas.setAttribute('aria-label','مجسّم القاعة: '+$('hbTotal').textContent);pick=null;if(inside)inside=insidePosition();marks(bb);note();draw();
   updatePanel(sum,numbered);if(!held&&!movingSlider&&!restoreGuard)commit();
 }
 const tables=n=>n===1?'طاولة وحدة':n===2?'طاولتين':F(n)+(n<11?' طاولات':' طاولة');
@@ -693,7 +694,7 @@ root.addEventListener('click',e=>{
   else if(d.kind)S.kind=d.kind;else if(d.rows){S.rows=d.rows;S.was=null;}else if(d.look)S.look=d.look;
   else if(d.do){const out=acts[d.do]();if(out!==undefined)return;}
   else if(d.cam){
-    if(d.cam==='inside'){if(inside)inside=null;else if(eye){inside=eye;yaw=atan2(stage.x-eye.x,stage.z-eye.z);pitch=-.06;}}
+    if(d.cam==='inside'){if(inside)inside=null;else enterRoom();}
     else if(d.cam==='top'){inside=null;const up=tilt>1.4;tilt=up?.7:1.5;spin=up?.72:0;}
     else zoom=clamp(zoom*(d.cam==='in'?.82:1.22),.3,1.8);
   }
@@ -803,9 +804,23 @@ window.addEventListener('beforeunload',event=>{
     if(saving||saved!==baseState()){event.preventDefault();event.returnValue=''}
 });
 
+function insidePosition(){
+ if(eye&&clear(eye.x,eye.z,.18))return {...eye,y:min(tall-.25,eye.y)};
+ const outline=line.map(p=>({x:p.x,y:p.z}));
+ const target=stage.form==='none'?null:{x:stage.x,y:stage.z};
+ const view=hallEntry(outline,target,stage.r,.6,{distance:8,preferredDistance:stage.free?min(stage.w,8):0,
+     clear:(x,z)=>clear(x,z,.25)});
+ return view&&{x:view.x,y:1.65,z:view.y,aim:view.aim};
+}
+function enterRoom(){
+ inside=insidePosition();
+ if(!inside)return;
+ yaw=atan2((inside.aim?.x??stage.x)-inside.x,(inside.aim?.y??stage.z)-inside.z);
+ pitch=-.06;
+}
 function switchView(m){
  inside=null;mode=m;zoom=1;panX=panZ=0;view=null;
- if(m==='eye'){inside=eye||{x:stage.x+sin(stage.r)*8,z:stage.z+cos(stage.r)*8,y:1.65};yaw=atan2(stage.x-inside.x,stage.z-inside.z);pitch=-.06}
+ if(m==='eye')enterRoom();
  if(m==='orbit'){spin=.66;tilt=.69}
  refresh();
 }

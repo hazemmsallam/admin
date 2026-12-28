@@ -20,6 +20,7 @@ import org.springframework.web.client.RestClient;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.stringContainsInOrder;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -265,6 +266,62 @@ class HallLayoutsTest {
                 .andExpect(content().string(containsString("/halls/9")));
         mvc.perform(post("/events/2/pricing").with(csrf()).param("sections[0].sectionId","17")
                 .param("sections[0].price","20")).andExpect(redirectedUrl("/events/2"));
+    }
+
+    @Test void pricingAndEventSummaryUseTheSameNumericSectionOrderAndKeepEachPriceOnItsId() throws Exception {
+        String layout = """
+                {"id":9,"name":"Palace","sections":[
+                  {"id":4,"name":"Block 10","bookingMode":"SEATED"},
+                  {"id":7,"name":"Hidden","bookingMode":"EMPTY"},
+                  {"id":20,"name":"Block ٢","bookingMode":"GENERAL_ADMISSION"},
+                  {"id":16,"name":"Block 2","bookingMode":"SEATED"},
+                  {"id":22,"name":"Block ١","bookingMode":"SEATED"}]}
+                """;
+        String priced = EVENT.replace("\"pricing\":[]", """
+                "pricing":[{"sectionId":20,"sectionName":"Block ٢","price":45},
+                           {"sectionId":4,"sectionName":"Block 10","price":90},
+                           {"sectionId":16,"sectionName":"Block 2","price":30},
+                           {"sectionId":22,"sectionName":"Block ١","price":15}]
+                """);
+        read("/events/2", priced);
+        read("/halls/9", layout);
+        read("/events/2", priced);
+        mvc.perform(get("/events/2/pricing")).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Hidden"))))
+                .andExpect(content().string(stringContainsInOrder(
+                        "data-section-id=\"22\"", "value=\"15\"",
+                        "data-section-id=\"16\"", "value=\"30\"",
+                        "data-section-id=\"20\"", "General admission", "value=\"45\"",
+                        "data-section-id=\"4\"", "value=\"90\"")));
+        mvc.perform(get("/events/2")).andExpect(status().isOk())
+                .andExpect(content().string(stringContainsInOrder("data-section-id=\"22\"",
+                        "data-section-id=\"16\"", "data-section-id=\"20\"", "data-section-id=\"4\"")));
+    }
+
+    @Test void rejectedPricesKeepDraftValuesByIdAndRestoreNamesAndAdmissionModesFromTheLayout() throws Exception {
+        String layout = """
+                {"id":9,"name":"Palace","sections":[
+                  {"id":3,"name":"A10","bookingMode":"SEATED"},
+                  {"id":7,"name":"A2","bookingMode":"GENERAL_ADMISSION"}]}
+                """;
+        read("/events/2", EVENT.replace("\"pricing\":[]", "\"pricing\":[{\"sectionId\":7,\"price\":50}]"));
+        read("/halls/9", layout);
+        backend.expect(requestTo(API + "/events/2/pricing")).andExpect(method(HttpMethod.PUT))
+                .andExpect(MockRestRequestMatchers.content().json("""
+                        {"prices":[{"sectionId":3,"price":25.5}]}
+                        """))
+                .andRespond(request -> { throw new TicketingApiException(422, "Missing price"); });
+        mvc.perform(post("/events/2/pricing").with(csrf())
+                        .param("sections[0].sectionId","3").param("sections[0].price","25.5")
+                        .param("sections[0].name","Stale label")
+                        .param("sections[1].sectionId","7").param("sections[1].price",""))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Missing price")))
+                .andExpect(content().string(not(containsString("Stale label"))))
+                .andExpect(content().string(not(containsString("value=\"50\""))))
+                .andExpect(content().string(stringContainsInOrder("data-section-id=\"7\"", "A2",
+                        "General admission", "sections[0].price", "data-section-id=\"3\"", "A10",
+                        "sections[1].price", "value=\"25.5\"")));
     }
 
     @Test void forwardsOnlyTheSpecificSurfaceDeletionTheEditorConfirmed() throws Exception {

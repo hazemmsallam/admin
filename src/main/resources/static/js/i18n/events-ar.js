@@ -268,6 +268,8 @@ window.AdminLanguage.add({
     'Could not confirm the save. Reload to check the current settings.': 'تعذّر تأكيد الحفظ. أعد تحميل الصفحة للتحقّق من الإعدادات الحالية.'
 });
 
+window.AdminLanguage.pattern(/^This hall is already scheduled for event #(\d+) at this time\. Choose another time or hall\.$/,
+    'يتعارض الموعد مع الفعالية رقم $1 في هذه القاعة. اختر موعدًا آخر أو قاعة أخرى.');
 window.AdminLanguage.pattern(/^Uploading (.+)…$/, 'جارٍ رفع $1…');
 window.AdminLanguage.pattern(/^Upload failed \((\d+)\)\.$/, 'فشل الرفع ($1).');
 window.AdminLanguage.pattern(/^Upload failed: (.+)$/, 'فشل الرفع. $1');

@@ -13,7 +13,7 @@
 
     <div class="card">
         <form th:object="${pricing}" method="post" th:action="@{/events/{id}/pricing(id=${event.id()})}">
-            <div th:if="${hall.sections() != null and !hall.sections().isEmpty()}">
+            <div th:unless="${#lists.isEmpty(pricing.sections)}">
                 <p class="muted">Set prices for <strong translate="no" th:text="${hall.name()}">hall</strong>
                     <a th:if="${layoutsEnabled == true and event.layoutName() != null}"
                        th:href="@{/halls/{id}(id=${event.effectiveLayoutId()})}" target="_blank" rel="noopener"
@@ -39,7 +39,6 @@
                             <input type="checkbox" data-row th:attr="aria-label=${row.name}" />
                             <span data-section-caption translate="no" th:attr="data-section-id=${row.sectionId}" th:text="${row.name}">Section</span>
                             <input type="hidden" th:field="*{sections[__${i.index}__].sectionId}"/>
-                            <input type="hidden" th:field="*{sections[__${i.index}__].name}"/>
                         </td>
                         <td>
                             <span class="badge"
@@ -54,10 +53,10 @@
                 </table>
             </div>
 
-            <div th:unless="${hall.sections() != null and !hall.sections().isEmpty()}">
+            <div th:if="${#lists.isEmpty(pricing.sections)}">
                 <div class="alert error">This hall has no sections. Add a section in the hall editor before setting event pricing.</div>
             </div>
-            <button th:if="${hall.sections() != null and !hall.sections().isEmpty()}"
+            <button th:unless="${#lists.isEmpty(pricing.sections)}"
                     type="submit" class="btn">Save pricing</button>
         </form>
     </div>

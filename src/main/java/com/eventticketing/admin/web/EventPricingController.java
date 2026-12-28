@@ -21,6 +21,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -39,11 +40,7 @@ public class EventPricingController {
     public String pricingForm(@PathVariable Long id, Model model) {
         EventResponse event = client.getEvent(id);
         HallResponse hall = hallClient.getHall(event.effectiveLayoutId());
-        model.addAttribute("layoutsEnabled", true);
-        model.addAttribute("event", event);
-        model.addAttribute("hall", hall);
-        model.addAttribute("pricing", toPricingForm(event, hall));
-        return "events/pricing";
+        return showPricing(event, hall, null, model);
     }
 
     @PostMapping("/{id}/pricing")
@@ -51,7 +48,6 @@ public class EventPricingController {
                              Model model, RedirectAttributes ra) {
         EventResponse event = client.getEvent(id);
         HallResponse hall = hallClient.getHall(event.effectiveLayoutId());
-        model.addAttribute("layoutsEnabled", true);
         List<PricingItem> items = new ArrayList<>();
 
         if (hall.sections() != null) {
@@ -67,26 +63,30 @@ public class EventPricingController {
             ra.addFlashAttribute("success", "Pricing saved.");
             return "redirect:/events/" + id;
         } catch (TicketingApiException ex) {
-            model.addAttribute("event", event);
-            model.addAttribute("hall", hall);
             model.addAttribute("error", ex.getMessage());
-            return "events/pricing";
+            return showPricing(event, hall, form, model);
         }
     }
 
-    private PricingForm toPricingForm(EventResponse event, HallResponse hall) {
+    private String showPricing(EventResponse event, HallResponse hall, PricingForm submitted, Model model) {
         PricingForm form = new PricingForm();
-
-        // Existing per-section prices already configured for this event, keyed by section id.
-        java.util.Map<Long, BigDecimal> pricedBySection = new java.util.HashMap<>();
+        Map<Long, BigDecimal> pricedBySection = new HashMap<>();
         if (event.pricing() != null) {
             for (PricingResponse p : event.pricing()) {
                 pricedBySection.put(p.sectionId(), p.price());
             }
         }
+        // On rejection retain typed values (including blanks) by ID. Names and modes come from the layout.
+        if (submitted != null) {
+            for (var row : submitted.getSections()) {
+                if (row != null && row.getSectionId() != null) {
+                    pricedBySection.put(row.getSectionId(), row.getPrice());
+                }
+            }
+        }
 
         if (hall.sections() != null) {
-            for (SectionResponse section : hall.sections()) {
+            for (SectionResponse section : hall.sections().stream().sorted(PricingOrder.SECTIONS).toList()) {
                 if ("EMPTY".equals(section.bookingMode())) continue;
                 PricingForm.SectionPriceRow row = new PricingForm.SectionPriceRow();
                 row.setSectionId(section.id());
@@ -98,6 +98,10 @@ public class EventPricingController {
                 form.getSections().add(row);
             }
         }
-        return form;
+        model.addAttribute("layoutsEnabled", true);
+        model.addAttribute("event", event);
+        model.addAttribute("hall", hall);
+        model.addAttribute("pricing", form);
+        return "events/pricing";
     }
 }

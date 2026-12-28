@@ -76,8 +76,9 @@ export function venueLayout(hall, appearance) {
     // and on the first section of a stadium that is general admission alone.
     const carrier = stands.length ? viewerData.stands[0] : sections[0];
     if (carrier && hall.stadiumMedia) carrier.stadiumMedia = hall.stadiumMedia;
+    // Room walls also exist before a sellable section is created. Match the mobile transport.
+    if (hall.hallDesign) viewerData.hallScene = hall.hallDesign.scene;
     // A stadium from the stadium builder is drawn from its choices. They travel with the first section.
-    if (hall.hallDesign && sections.length) sections[0].hallScene = hall.hallDesign.scene;
     if (hall.stadiumDesign && sections.length) {
         sections[0].stadiumDesign = hall.stadiumDesign;
         if (hall.stadiumMedia) sections[0].stadiumMedia = hall.stadiumMedia;

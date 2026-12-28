@@ -54,6 +54,14 @@ The following paths use `src/main/java/com/eventticketing/admin` as the Java roo
 
 Release the updated admin and backend together. For a smoke test, create and save a draft hall with one surface and two chairs. Cancel deletion once, then confirm, undo, redo, save and reopen. Verify that the room still exists with no surfaces or chairs. Repeat on a separate published test event and verify that removing all capacity is refused. See `hall-roundtrip.test.mjs`, `studio-stands.test.js`, `layout-save.test.js` and `HallLayoutsTest`.
 
+## Prices, publication and Inside mode
+
+[PricingOrder](../src/main/java/com/eventticketing/admin/web/PricingOrder.java) compares numeric runs in names by value, including Latin, Arabic-Indic and Eastern Arabic-Indic digits. IDs break ties. [EventPricingController](../src/main/java/com/eventticketing/admin/web/EventPricingController.java) uses the event's pinned layout, excludes empty sections and restores submitted values by section ID on rejection. Labels and booking modes always come from the layout. [EventController](../src/main/java/com/eventticketing/admin/web/EventController.java) applies the same ordering to the saved price summary. Neither path renumbers seats or changes API ordering.
+
+The backend returns 409 when publishing or rescheduling would collide with another public event in the same physical hall. The event form and status page display the conflicting ID. [events-ar.js](../src/main/resources/static/js/i18n/events-ar.js) translates the message while preserving the ID. A different layout of the same venue still uses the same time slot.
+
+[hall-studio.js](../src/main/resources/static/js/hall-studio.js) uses an eligible chair for Inside mode, then tries an in-room position through the shared viewer helper. [appearance.js](../src/main/resources/static/js/appearance.js) includes the room scene even if the hall has no inventory. Release these modules with the matching backend viewer files, especially the new `hallEntry` export in `stage-guide.js`. Verify an empty hall, a U-shaped hall and a free stage after saving and reopening.
+
 ## Geometry and inventory guarantees
 
 - `hall-room-plan.js` calculates stage-relative bands in metres, including circular and linear rows, mirrored side terraces, the rear level and balcony. It returns the existing tuple format used by `surfaceBands`. Wall clipping, interaction, preview and disposal of Three.js objects remain in the studio.

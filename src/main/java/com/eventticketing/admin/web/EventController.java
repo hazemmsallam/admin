@@ -75,7 +75,10 @@ public class EventController {
 
     @GetMapping("/{id}")
     public String view(@PathVariable Long id, Model model) {
-        model.addAttribute("event", client.getEvent(id));
+        var event = client.getEvent(id);
+        model.addAttribute("event", event);
+        model.addAttribute("prices", event.pricing() == null ? List.of()
+                : event.pricing().stream().sorted(PricingOrder.PRICES).toList());
         model.addAttribute("now", Instant.now());
         model.addAttribute("layoutsEnabled", true);
         model.addAttribute("statuses", STATUSES);

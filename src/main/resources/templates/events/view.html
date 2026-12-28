@@ -72,16 +72,16 @@
 
     <div class="card mt">
         <h2 style="margin-top:0;font-size:1.05rem">Pricing</h2>
-        <table th:if="${event.pricing() != null and !#lists.isEmpty(event.pricing())}">
+        <table th:unless="${#lists.isEmpty(prices)}">
             <thead><tr><th>Section</th><th>Price</th></tr></thead>
             <tbody>
-            <tr th:each="p : ${event.pricing()}">
+            <tr th:each="p : ${prices}">
                 <td><span class="badge" data-section-caption translate="no" th:attr="data-section-id=${p.sectionId()}" th:text="${p.sectionName()}">Section</span></td>
                 <td th:text="${p.price()}">0.00</td>
             </tr>
             </tbody>
         </table>
-        <p th:if="${event.pricing() == null or #lists.isEmpty(event.pricing())}" class="muted">
+        <p th:if="${#lists.isEmpty(prices)}" class="muted">
             No pricing set. <a th:href="@{/events/{id}/pricing(id=${event.id()})}">Set pricing</a>.
         </p>
     </div>
