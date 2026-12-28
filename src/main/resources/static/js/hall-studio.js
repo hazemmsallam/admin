@@ -1,5 +1,5 @@
-import {readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js';
-import {surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,forgetSurface,isDynamic,surfaceError} from './hall-surfaces.js';
+import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js';
+import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,forgetSurface,isDynamic,surfaceError} from './hall-surfaces.js';
 
 import * as T from '../vendor/three/three.module.min.js';
 import {prepare,project,emptyEdits,validateEdits,inside as within,nearEdge} from './hall-precision.js';
@@ -389,7 +389,7 @@ function build(){
   for(const [key,spec] of Object.entries(S.surfaces||{})){
     names[key]=spec.name;
     list.push(...surfaceBands(key,spec,ROW));
-    if(spec.type!=='flat')top=max(top,(spec.baseCm+(spec.rows-1)*spec.riseCm)/100);
+    top=max(top,(spec.baseCm+(spec.type==='flat'?0:(spec.rows-1)*spec.riseCm))/100);
   }
   const linked=S.linked?layoutEntries(layout,S,clear,S.keepStage?layout.stage:stageBoundary(stage,stageWalk)):[];
   for(const e of linked)top=max(top,e.y0+(e.rows-1)*e.rise);
@@ -413,7 +413,8 @@ function build(){
     const begin=seat[kind]?.length||0,bt=seat.tables.length;
     const flat=spec?spec.type==='flat':zone==='floor',fullRing=!spec&&ringed;
     if(kind==='table'&&!flat)kind='num';
-    const pos=[],col=[],foot=zone==='balc'?y0-.45:0,tone=tint(cfg.color||kinds[kind][1]).lerp(tint(0xffffff),kind==='ga'?.3:.62),m0=flat?.9:.5;
+    const suspended=spec?.structure==='SUSPENDED'||zone==='balc';
+    const pos=[],col=[],foot=suspended?y0-.45:0,tone=tint(cfg.color||kinds[kind][1]).lerp(tint(0xffffff),kind==='ga'?.3:.62),m0=flat?.9:.5;
     const lim=d=>{const [a,b]=range(d),w=(b-a)/n;return [a+w*k+(k||fullRing?.65:0),a+w*(k+1)-(k<n-1||fullRing?.65:0)];},P=(f,d)=>{const [a,b]=lim(d);return at(a+(b-a)*f,d);};
     const quad=(a,b,e,f,q)=>{pos.push(...a,...b,...e,...a,...e,...f);for(let i=0;i<6;i++)col.push(q.r,q.g,q.b);},V=(p,y)=>[p[0],y,p[1]];
     let cells=0,seats=0,tabs=0,limit=0;
@@ -422,13 +423,16 @@ function build(){
       for(let j=0;j<m;j++){const p=P((j+.5)/m,d);ok.push(clear(p[0],p[1],spec ? .25 : m0)?p:null);}
       for(let j=0;j<m;){
         if(!ok[j]){j++;continue;}let e=j;while(e<m&&ok[e])e++;if(!spec&&e-j<2){ok[j]=null;j=e;continue;}
-        const step=(spec?spec.type!=='curved':S.rows==='line')?e-j:3,low=!rise?0:i?y-rise:foot;
+        const step=(spec?spec.type!=='curved':S.rows==='line')?e-j:3,low=i?y-rise:foot;
         for(let q=j;q<e;q+=step){
           const f=q/m,g=min(e,q+step)/m,A=P(f,d-ROW/2),B=P(g,d-ROW/2),C=P(g,d+ROW/2),E=P(f,d+ROW/2);
           quad(V(A,y),V(B,y),V(C,y),V(E,y),tone);
-          if(rise){quad(V(A,low),V(B,low),V(B,y),V(A,y),edge);quad(V(E,foot),V(C,foot),V(C,y+(i===rows-1?.8:0)),V(E,y+(i===rows-1?.8:0)),edge);
+          if(rise||y0){
+            if(rise||!i)quad(V(A,low),V(B,low),V(B,y),V(A,y),edge);
+            const back=y+(rise&&i===rows-1?.8:0);
+            if(rise||i===rows-1)quad(V(E,foot),V(C,foot),V(C,back),V(E,back),edge);
             if(q===j)quad(V(A,foot),V(E,foot),V(E,y),V(A,y),edge);if(q+step>=e)quad(V(B,foot),V(C,foot),V(C,y),V(B,y),edge);
-            if(zone==='balc'){quad(V(A,foot),V(B,foot),V(C,foot),V(E,foot),edge);if(!i)quad(V(A,y),V(B,y),V(B,y+.85),V(A,y+.85),edge);}}
+            if(suspended){quad(V(A,foot),V(B,foot),V(C,foot),V(E,foot),edge);if(!i)quad(V(A,y),V(B,y),V(B,y+.85),V(A,y+.85),edge);}}
         }
         cells+=e-j;j=e;
       }
@@ -452,7 +456,7 @@ function build(){
     if(kind==='table')for(let i=0,r=max(1,floor(rows*ROW/2.6));i<r;i++){
       const d=d0+rows*ROW*(i+.5)/r,[a,b]=lim(d),n=max(1,Math.ceil((b-a)/.3)),free=[];let on=null;
       for(let j=0;j<=n;j++){const m=a+(b-a)*j/n;if(m>=a+1.38&&m<=b-1.38&&tableFits(at(m,d),guests)){if(!on)free.push(on=[m,m]);on[1]=m;}else on=null;}
-      for(const [f,l] of free)for(let j=0,q=floor((l-f)/2.6)+1;j<q;j++){const p=at(q>1?f+(l-f)*j/(q-1):(f+l)/2,d);if(++limit>cap)continue;tabs++;seats+=guests;seat.tables.push([p[0],.05,p[1],0]);for(let e=0;e<guests;e++){const r=e*2/guests*PI;seat.table.push([p[0]+sin(r)*1.02,.05,p[1]+cos(r)*1.02,r+PI]);}}
+      for(const [f,l] of free)for(let j=0,q=floor((l-f)/2.6)+1;j<q;j++){const p=at(q>1?f+(l-f)*j/(q-1):(f+l)/2,d);if(++limit>cap)continue;tabs++;seats+=guests;seat.tables.push([p[0],y0+.05,p[1],0]);for(let e=0;e<guests;e++){const r=e*2/guests*PI;seat.table.push([p[0]+sin(r)*1.02,y0+.05,p[1]+cos(r)*1.02,r+PI]);}}
     }
     if(zone==='balc')for(const q of [.05,.95]){const p=P(q,d0+.3);if(clear(p[0],p[1],.3))boxIn(world,.28,foot,.28,p[0],foot/2,p[1],look.post);}
     const none=kind==='off'||kind==='table'&&!tabs;
@@ -808,11 +812,17 @@ function switchView(m){
  refresh();
 }
 let editingSurface=null;
-const surfaceInput={name:'surfaceName',type:'surfaceType',width:'surfaceWidth',rows:'surfaceRows',cols:'surfaceCols',riseCm:'surfaceRise',baseCm:'surfaceBase'};
+const surfaceInput={name:'surfaceName',type:'surfaceType',width:'surfaceWidth',rows:'surfaceRows',cols:'surfaceCols',riseCm:'surfaceRise',baseCm:'surfaceBase',structure:'surfaceStructure'};
 const activeSurfaces=()=>Object.keys(names).filter(k=>S.linked?.[k]|| (isDynamic(k)?!!S.surfaces?.[k]:k==='left'||k==='right'?S.side&&S.rows==='line':S[k]));
 const surfaceCaption=key=>S.linked?.[key]&&names[key].startsWith('سطح ')?names[key]:isDynamic(key)?('سطح '+key.slice(1)+(names[key]==='سطح '+key.slice(1)?'':' · '+names[key])):'سطح · '+names[key];
 function surfacePanel(){
  const tiered=$('surfaceType').value!=='flat';
+ const saved=!!S.linked?.[editingSurface],suspended=$('surfaceStructure').value==='SUSPENDED';
+ $('surfaceGrid').hidden=saved;
+ $('surfaceDepth').hidden=saved;
+ $('surfaceBase').min=suspended?50:0;
+ $('surfaceBase').max=saved?833:800;
+ $('surfaceMountHint').textContent=suspended?'سماكة البلاطة 45 سم. يبقى أسفلها مفتوحًا.':'يمتد السطح حتى الأرض. الارتفاع يُقاس عند أول صف.';
  $('surfaceTiers').hidden=!tiered;
  $('rowTitle').textContent=tiered?'عدد الدرجات':'عدد الصفوف';
  $('surfaceDepth').textContent='العمق '+(ROW*Number($('surfaceRows').value)).toFixed(2)+' م. التقسيم يحدّد مساحات فارغة، اختر محتواها من الأقسام.';
@@ -820,12 +830,19 @@ function surfacePanel(){
 }
 function openSurface(key){
  const s=S.surfaces?.[key];
- if(!s)key=nextSurface(S,activeSurfaces());
- const draft=s||{name:'سطح '+key.slice(1),type:'flat',width:Math.max(2,Math.min(9,Math.floor(S.w/3))),rows:4,cols:1,riseCm:30,baseCm:15};
+ const block=S.linked?.[key]&&layout.blocks.find(b=>b.zone===key);
+ if(!s&&!block)key=nextSurface(S,activeSurfaces());
+ const draft={name:'سطح '+key.slice(1),type:'flat',width:Math.max(2,Math.min(9,Math.floor(S.w/3))),rows:4,cols:1,riseCm:30,baseCm:0,structure:'SOLID',...s};
+ if(block){
+    const {stand}=block,mount=S.mounts?.[key]??stand.tiering;
+    draft.name=S.linked[key];
+    draft.structure=mount.structure??surfaceStructure(stand);
+    draft.baseCm=Math.round((mount.base??0)*100/24);
+ }else if(s?.type==='flat'&&!s.structure)draft.baseCm=0;
  editingSurface=key;
  for(const [field,id] of Object.entries(surfaceInput))$(id).value=draft[field];
- $('surfaceTitle').textContent=s?'خصائص السطح':'سطح جديد';
- $('applySurface').textContent=s?'تطبيق':'إضافة';
+ $('surfaceTitle').textContent=s||block?'خصائص السطح':'سطح جديد';
+ $('applySurface').textContent=s||block?'تطبيق':'إضافة';
  $('surfaceFields').hidden=false;
  $('newSurface').hidden=true;
  $('inspector').parentElement.scrollTop=0;
@@ -846,6 +863,18 @@ function applySurface(){
     const input=$(id);
     if(input.type==='number'&&(!input.value||!input.checkValidity()))throw Error('أدخل قيمة من '+input.min+' إلى '+input.max+' في «'+input.parentElement.textContent.trim()+'».');
     s[field]=input.type==='number'?input.valueAsNumber:input.value.trim();
+ }
+ if(S.linked?.[key]){
+    if(!s.name||s.name.length>50||activeSurfaces().some(a=>a!==key&&names[a]===s.name))throw Error('اختر اسمًا فريدًا حتى 50 حرفًا.');
+    const error=mountError(s.structure,s.baseCm);
+    if(error)throw Error(error);
+    const {stand}=layout.blocks.find(b=>b.zone===key),tier=stand.tiering;
+    const base=Math.round(s.baseCm*.24),delta=base-(tier.base??0);
+    const levels=Array.from({length:stand.steps||1},(_,i)=>tier.heights?.[i+1]??(tier.base??0)+i*(tier.rise??0));
+    if(levels.some(y=>y+delta>300||y+delta<(s.structure==='SUSPENDED'?base:0)))throw Error('راجع ارتفاع الدرجات، آخر درجة لا تتجاوز 12.5 م.');
+    S.linked[key]=s.name;
+    (S.mounts??={})[key]={structure:s.structure,base};
+    closeSurface();refresh();return;
  }
  const error=surfaceError(s);
  if(error)throw Error(error);
@@ -880,13 +909,17 @@ function syncSurfaces(active,missing){
     title.textContent=names[key];
     const count=entries.filter(e=>e.zone===key&&e.kind!=='void').length;
     const spec=S.surfaces?.[key];
-    hint.textContent=missing.includes(key)?'المساحة ضيّقة':(spec?surfaceTypes[spec.type]+' · ':'')+count+' أقسام';
+    const row=entries.find(e=>e.zone===key);
+    const raised=row?.y0>0;
+    const kind=spec?.structure==='SUSPENDED'||row?.linked?.prof.underside>0||key==='balc'?'معلّق':'مصمت';
+    const mount=raised?kind+' · '+F(row.y0)+' م · ':'';
+    hint.textContent=missing.includes(key)?'المساحة ضيّقة':(spec?surfaceTypes[spec.type]+' · ':'')+mount+count+' أقسام';
     button.append(title,hint);$('sList').append(button);
  }
  $('surfaceActions').hidden=!selected;
  $('surfaceSelected').textContent=selected?surfaceCaption(selected):'';
  $('customActions').hidden=!isDynamic(selected)&&!S.linked?.[selected];
- $('editSurface').textContent=S.linked?.[selected]?'تسمية السطح':'خصائص السطح';
+ $('editSurface').textContent='خصائص السطح';
  $('fineSurface').textContent=S.linked?.[selected]?'تعديل موقع وشكل السطح المحفوظ':'تعديل موقع وشكل السطح';
  $('presetSurfaces').hidden=!active.some(k=>!isDynamic(k)&&!S.linked?.[k]);
 }
@@ -920,6 +953,10 @@ function surfaceLabels(w,h){
  for(const tag of stale.values())tag.remove();
 }
 $('surfaceType').onchange=surfacePanel;
+$('surfaceStructure').onchange=()=>{
+ if($('surfaceStructure').value==='SUSPENDED'&&$('surfaceBase').valueAsNumber<50)$('surfaceBase').value=340;
+ surfacePanel();
+};
 $('surfaceRows').oninput=surfacePanel;
 
 
@@ -961,12 +998,6 @@ function action(b){
  if(d.tab||['undo','redo','blank','demo'].includes(b.id))closeSurface();
  if(d.surface)return chooseSurface(d.surface);
  if(b.id==='surfaceContents'&&cur())return layer(cur().zone);
- if(b.id==='editSurface'&&S.linked?.[cur()?.zone]){
-    const k=cur().zone,name=prompt('اسم السطح',S.linked[k])?.trim();
-    if(!name)return;
-    if(name.length>50||activeSurfaces().some(a=>a!==k&&names[a]===name))return tip('اختر اسمًا فريدًا حتى 50 حرفًا.');
-    S.linked[k]=name;refresh();return;
- }
  if(b.id==='newSurface'||b.id==='editSurface'){
     try{openSurface(b.id==='editSurface'?cur()?.zone:null)}catch(error){tip(error.message)}
     return;

@@ -4,6 +4,18 @@ import {readLayout,layoutEntries} from '../../main/resources/static/js/hall-shar
 import {prepare,project,validateEdits} from '../../main/resources/static/js/hall-precision.js';
 import {hallPayload} from '../../main/resources/static/js/hall-builder-layout.js';
 const points=[{x:48,y:48},{x:528,y:48},{x:528,y:528},{x:48,y:528}];
+test('a saved surface changes support without replacing its seats or losing elevation',()=>{
+    const h=sample();
+    const raised=save(h,s=>s.mounts.p1={base:96,structure:'SUSPENDED'});
+    assert.deepEqual(raised.stands[0].tiering,{mode:'FLAT',base:96,structure:'SUSPENDED'});
+    assert.deepEqual(raised.seats.map(s=>s.id),[1,3,4]);
+    const layout=readLayout({...h,stands:raised.stands});
+    const [e]=layoutEntries(layout,layout.state);
+    assert.equal(e.linked.prof.underside,3.55);
+    assert.ok(e.places.every(p=>p[1]===4.05));
+    layout.state.mounts.p1={base:96,structure:'SOLID'};
+    assert.equal(layoutEntries(layout,layout.state)[0].linked.prof.underside,0);
+});
 function sample(){
     const hall={layoutWidth:576,layoutHeight:576,stagePoints:[],stands:[{key:'custom',name:'floor',type:'FLAT',tiering:{mode:'FLAT'},steps:0,points}],
         sections:[{id:5,surfaceKey:'custom',name:'Renamed',bookingMode:'SEATED',points,shapeKind:'POLYGON',color:'#558899'}],

@@ -6,6 +6,13 @@ import {hallPayload} from '../../main/resources/static/js/hall-builder-layout.js
 
 const room=[[-20,-20],[20,-20],[20,20],[-20,20]];
 const spec={type:'flat',name:'A',x:-12,z:0,width:8,angle:0,rows:4,cols:1,baseCm:15,riseCm:30};
+test('legacy flat drafts stay at ground level while raised decks honour the explicit base',()=>{
+    assert.equal(surfaceBands('s1',spec,1)[0][6],0);
+    const deck={...spec,structure:'SUSPENDED',baseCm:350};
+    assert.equal(surfaceBands('s1',deck,1)[0][6],3.5);
+    assert.equal(surfaceError(deck),undefined);
+    assert.ok(surfaceError({...deck,baseCm:45}));
+});
 const state={precision:emptyEdits(),items:[],rows:'line',info:{},surfaces:{
     s1:spec,s2:{...spec,name:'B',x:0},s3:{...spec,name:'C',type:'curved',x:12}
 }};

@@ -62,10 +62,14 @@ export function venueLayout(hall, appearance) {
         });
     }
     const viewerData = {sections:tiers, appearance};
-    const stands = (hall.stands ?? []).filter(s => admissionSurfaces.get(s.key)?.length !== 1 ||
+    const stands = (hall.stands ?? []).filter(s => s.tiering?.structure || (hall.hallDesign && s.key.startsWith('hall-')) ||
+        admissionSurfaces.get(s.key)?.length !== 1 ||
         hall.sections.some(zone=>zone.surfaceKey===s.key&&JSON.stringify(zone.points)!==JSON.stringify(s.points)));
     if (stands.length) viewerData.stands = stands.map(stand => ({
         ...stand, seatIds:(standSeats.get(stand.key) ?? []).sort((a,b) => a-b),
+        ...(stand.type==='FLAT' && stand.tiering?.base>0 ? {
+            flatSectionIds:hall.sections.filter(s=>s.surfaceKey===stand.key).map(s=>s.id)
+        } : {}),
         ...(admissionSurfaces.has(stand.key) ? {admissionSectionIds:admissionSurfaces.get(stand.key)} : {})
     }));
     // As on the phone, the adverts travel on the first stand that is still in the list,

@@ -2734,7 +2734,7 @@ function changeSurface(o,id,value){
 }
 const standPlan=({mode,setting,angle,base,rise,heights})=>({mode,setting,angle,base,rise,heights:{...heights}});
 function exportTiering(o){
-    if(o.standKey&&o.tiering.mode==='FLAT')return {mode:'FLAT'};
+    if(o.standKey&&o.tiering.mode==='FLAT')return {...o.tiering};
     if(o.standKey&&o.tiering.mode==='TIERED')return {...o.tiering,angle:degrees(o.tiering.angle+o.angle)};
     if(o.source?.bookingMode==='GENERAL_ADMISSION'&&['TERRACE','AUTO'].includes(o.tiering?.mode))return o.tiering;
     if(!canEditSeats(o))return;
@@ -3368,7 +3368,7 @@ function insert(bounds,kind,pattern,points){
             o.rows=standDefaults.rows;
             o.count=standDefaults.count;
             o.surfaceType=standDefaults.mode;
-            if(o.surfaceType==='FLAT')o.tiering={mode:'FLAT'};
+            if(o.surfaceType==='FLAT'&&o.tiering?.mode!=='FLAT')o.tiering={mode:'FLAT'};
             if(standDefaults.surfaceUse!=='SEATED')applySurfaceUse(o,standDefaults.surfaceUse);
         }
     }

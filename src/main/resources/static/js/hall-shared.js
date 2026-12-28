@@ -17,7 +17,7 @@ export function readLayout(hall,inferArc){
     const poly=points=>points.map(p=>point([p.x,p.y]));
     const state={shape:'rect',w,l,h:7,stage:{form:'none',w:13,u:0,v:-1},items:[],look:'classic',
         ...design?.state,rows:'line',per:6,cols:1,floor:false,rear:false,side:false,balc:false,
-        manual:true,linked:{},kindOf:{},info:{},base:{},locks:{},precision:emptyEdits(),textures:design?.scene.textures||{},
+        manual:true,linked:{},mounts:{},kindOf:{},info:{},base:{},locks:{},precision:emptyEdits(),textures:design?.scene.textures||{},
         surfaces:{},lastSurface:0,keepStage:true};
     const blocks=[],tables=hall.layoutObjects.filter(t=>t.tableKey);
     const placed=new Set(),usedSeats=new Set(),usedTables=new Set();
@@ -56,10 +56,14 @@ export function readLayout(hall,inferArc){
         other:hall.layoutObjects.filter(t=>!t.tableKey)};
 }
 
-function profile({stand,outline,ref,arc},stage){
+export function surfaceStructure(stand){
+    return stand.tiering?.structure??(/^hall-balc(?:-\d+)?$/.test(stand.key)?'SUSPENDED':'SOLID');
+}
+
+function profile({stand,outline,ref,arc},stage,mount){
     const tier=stand.tiering||{},flat=stand.type==='FLAT',rows=flat?1:Math.max(1,stand.steps);
-    const y0=flat?0:(tier.base||0)/unit,rise=flat?0:(tier.rise||0)/unit;
-    const underside=/^hall-balc(?:-\d+)?$/.test(stand.key)?Math.max(0,y0-.45):0;
+    const y0=(mount?.base??tier.base??0)/unit,rise=flat?0:(tier.rise||0)/unit;
+    const underside=(mount?.structure??surfaceStructure(stand))==='SUSPENDED'?Math.max(0,y0-.45):0;
     // On flat sections retain the direction of the stage's back edge.
     const angle=flat&&stage.length>=3&&stage.length<64
         ?Math.atan2(stage[1][1]-stage[0][1],stage[1][0]-stage[0][0]):(tier.angle||0)*rad;
@@ -130,7 +134,7 @@ export function layoutEntries(layout,state,clear=()=>true,stage=layout.stage){
     for(const block of layout.blocks){
         const {stand,outline,zone}=block;
         if(!state.linked?.[zone])continue;
-        const prof=profile(block,stage);
+        const prof=profile(block,stage,state.mounts?.[zone]);
         for(const slot of block.slots){
             const {key,column,polygon,source,mode}=slot, cfg=state.info[key]||{};
             const type=state.kindOf[key]||'void',name=cfg.name||('قسم '+zone.slice(1)+'-'+(column+1));
@@ -143,7 +147,7 @@ export function layoutEntries(layout,state,clear=()=>true,stage=layout.stage){
                     const byKey=new Map();
                     for(const t of slot.objects){
                         const [x,z]=layout.point(centre(t,t.layoutDepth));
-                        const p=[x,.05,z,-t.rotationDegrees*rad];
+                        const p=[x,height([x,z]),z,-t.rotationDegrees*rad];
                         byKey.set(t.tableKey,p);tablePlaces.push(p);originalTables.push(t);
                     }
                     for(const s of slot.seats){
@@ -162,10 +166,10 @@ export function layoutEntries(layout,state,clear=()=>true,stage=layout.stage){
                         const [x,z]=p;
                         if(table){
                             const n=cfg.guests||8,index=tablePlaces.length;
-                            const tablePos=[x,.05,z,0];tablePlaces.push(tablePos);
+                            const tablePos=[x,height(p),z,0];tablePlaces.push(tablePos);
                             for(let j=0;j<n;j++){
                                 const a=j*2*Math.PI/n;
-                                places.push([x+Math.sin(a)*1.02,.05,z+Math.cos(a)*1.02,a+Math.PI]);
+                                places.push([x+Math.sin(a)*1.02,height(p),z+Math.cos(a)*1.02,a+Math.PI]);
                                 rowNumbers.push(index);gridCols.push(j);centres.push(tablePos);
                             }
                         }else{
@@ -246,6 +250,13 @@ export function writeLinked(out,entries,state,layout,xy,inventory){
         if(!visited.has(stand.key)){
             visited.add(stand.key);
             const turn=state.precision.shapes[e.zone]?.turn||0,tiering={...stand.tiering};
+            const mount=state.mounts?.[e.zone];
+            if(mount){
+                const shift=mount.base-(tiering.base??0);
+                if(shift&&tiering.heights)tiering.heights=Object.fromEntries(
+                    Object.entries(tiering.heights).map(([k,h])=>[k,h+shift]));
+                Object.assign(tiering,mount);
+            }
             if(turn&&!e.flat)tiering.angle=wrap((tiering.angle||0)+turn);
             if(e.linked.ref&&out.scene){
                 const change=state.precision.shapes[e.zone];
@@ -361,7 +372,9 @@ export function savedGeometry(T,polygon,prof,color,edge,edges){
                 triangle(at(u),at(v),at(u,low),edge);triangle(at(v),at(v,low),at(u,low),edge);
             }
         }
-        if(!rise)continue;
+        if(!rise&&!y0)continue;
+        if(underside&&row===0)for(const [a,b,c] of triangles)
+            triangle(at(polygon[c],underside),at(polygon[b],underside),at(polygon[a],underside),edge);
         for(let i=0;i<polygon.length;i++){
             const p=polygon[i],q=polygon[(i+1)%polygon.length],d=depth(p),s=depth(q)-d;
             if(!s&&(d<a||d>b))continue;

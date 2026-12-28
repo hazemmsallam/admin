@@ -3,6 +3,11 @@
 function studioTiering(value, at='Section', hasSurface=false){
     if(value==null)return undefined;
     const {mode,angle,rise,base}=value;
+    const mount=value.structure==null?{}:{structure:value.structure};
+    if(value.structure!=null&&(!['SOLID','SUSPENDED'].includes(value.structure)||
+        !Number.isInteger(base)||base<(value.structure==='SUSPENDED'?12:0)||base>200))
+        throw Error(at+' has invalid surface structure or elevation.');
+    if(mode==='FLAT'&&value.structure)return {mode,base,...mount};
     if(mode==='FLAT'||mode==='AUTO')return {mode};
     const setting=value.setting??'INDOOR',levels=value.heights??{};
     const inRange=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -22,7 +27,7 @@ function studioTiering(value, at='Section', hasSurface=false){
             Object.keys(heights).some((key,i)=>+key!==i+1||i>0&&heights[key]<=heights[i]))
             throw Error(at+' needs 1–30 ascending terrace levels.');
     }
-    return {mode,setting,angle,rise,base,heights};
+    return {mode,setting,angle,rise,base,heights,...mount};
 }
 
 // An older file does not specify a change. Only an explicit 0/0 removes

@@ -58,6 +58,10 @@ export function hallPayload({hall, state, ring, line, stage, walk, entries, spot
         const angle=degrees((first.spec?first.spec.angle*Math.PI/180:stage.r)-(state.precision?.shapes?.[zone]?.turn||0)*Math.PI/180+(zone==='left'?-Math.PI/2:zone==='right'?Math.PI/2:0));
         const tiering=flat?{mode:'FLAT'}:{mode:'TIERED',setting:'INDOOR',angle,
             base:Math.round(first.y0*scale),rise:Math.round(first.rise*scale)};
+        if(first.spec?.structure||zone==='balc'){
+            tiering.structure=first.spec?.structure??'SUSPENDED';
+            tiering.base=Math.round(first.y0*scale);
+        }
         edges.get(zone).forEach((ring,i)=>{
             const key=surfaceId(zone,i);
             if(edges.get(zone).length>1&&area(ring)<1&&!used.has(key)

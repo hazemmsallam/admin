@@ -9,6 +9,7 @@ public record SectionTiering(
         Integer angle,
         Integer rise,
         Integer base,
-        Map<String, Integer> heights
+        Map<String, Integer> heights,
+        String structure
 ) {
 }

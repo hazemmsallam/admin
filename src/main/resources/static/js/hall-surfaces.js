@@ -19,9 +19,16 @@ export function surfaceBands(key,s,rowDepth){
     };
     const flat=s.type==='flat';
     return Array.from({length:s.cols},(_,i)=>[key,0,i,s.cols,0,s.rows,
-        flat?0:s.baseCm/100,flat?0:s.riseCm/100,at,range,s]);
+        flat&&!s.structure?0:s.baseCm/100,flat?0:s.riseCm/100,at,range,s]);
+}
+// Old flat drafts carried a hidden first-step default. Only explicit mounts raise them.
+export function mountError(structure,baseCm){
+    if(!['SOLID','SUSPENDED'].includes(structure))return 'اختر نوع البناء.';
+    if(structure==='SUSPENDED'&&baseCm<50)return 'ارفع السطح المعلّق إلى 50 سم على الأقل لترك فراغ تحت البلاطة.';
 }
 export function surfaceError(s){
+    const error=s.structure&&mountError(s.structure,s.baseCm);
+    if(error)return error;
     if(!s.name.trim())return 'أدخل اسمًا للسطح.';
     if(s.width<s.cols*2)return 'يلزم متران على الأقل لكل قسم. وسّع السطح أو قلّل عدد الأقسام.';
     if(s.type!=='flat'&&(s.baseCm+(s.rows-1)*s.riseCm>1250||
@@ -80,14 +87,18 @@ export function surfaceControls(host){
     <div id="surfaceFields" hidden>
         <h3 id="surfaceTitle"></h3>
         <label class="field">الاسم<input id="surfaceName" maxlength="50"></label>
+        <div id="surfaceGrid">
         <label class="field">النوع<select id="surfaceType">${choices}</select></label>
         <label class="field">العرض (م)<input id="surfaceWidth" type="number" min="2" max="100" step=".1"></label>
         <label class="field"><span id="rowTitle">الصفوف</span><input id="surfaceRows" type="number" min="1" max="30" step="1"></label>
         <label class="field">أقسام بالعرض<input id="surfaceCols" type="number" min="1" max="24" step="1"></label>
         <div id="surfaceTiers">
-            <label class="field">ارتفاع أول درجة (سم)<input id="surfaceBase" type="number" min="0" max="800"></label>
             <label class="field">ارتفاع الدرجة (سم)<input id="surfaceRise" type="number" min="5" max="60"></label>
         </div>
+        </div>
+        <label class="field">نوع البناء<select id="surfaceStructure"><option value="SOLID">مصمت</option><option value="SUSPENDED">معلّق (بلكونة)</option></select></label>
+        <label class="field">ارتفاع السطح عن الأرض (سم)<input id="surfaceBase" type="number" min="0" max="833" step="1"></label>
+        <p class="sub" id="surfaceMountHint"></p>
         <p class="sub" id="surfaceDepth"></p>
         <p class="surface-error" role="alert" id="surfaceError" hidden></p>
         <div class="surface-pair"><button class="fine-main" id="applySurface">إضافة</button><button id="cancelSurface">إلغاء</button></div>
