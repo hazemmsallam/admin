@@ -1,6 +1,8 @@
 package com.eventticketing.admin.web;
 
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.AdminAccess;
+import com.eventticketing.admin.client.BookingReportClient;
+import com.eventticketing.admin.client.EventClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +47,7 @@ class LiveBookingControllerTest {
     @Autowired MockRestServiceServer backend;
     @Autowired MockMvc mvc;
     @Autowired RestClient rest;
-    @Autowired TicketingClient client;
+    @Autowired EventClient client;
 
     @BeforeEach void reset() { backend.reset(); }
     @AfterEach void verify() { backend.verify(); }
@@ -131,7 +133,7 @@ class LiveBookingControllerTest {
     @Test @WithMockUser void invalidIdAndMissingKeyMakeNoRequests() throws Exception {
         mvc.perform(get(EVENTS + "/0")).andExpect(status().isBadRequest());
         mvc.perform(get(EVENTS + "/-2")).andExpect(status().isBadRequest());
-        var missingKey = new LiveBookingController(rest, client, "  ").snapshot(8);
+        var missingKey = new LiveBookingController(new BookingReportClient(rest, new AdminAccess("  ")), client).snapshot(8);
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, missingKey.getStatusCode());
         assertEquals("no-store", missingKey.getHeaders().getCacheControl());
     }

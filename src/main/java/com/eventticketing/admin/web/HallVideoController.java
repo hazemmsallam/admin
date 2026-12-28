@@ -1,12 +1,12 @@
 package com.eventticketing.admin.web;
 
+import com.eventticketing.admin.client.HallVideoClient;
 import com.eventticketing.admin.client.TicketingApiException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.AbstractResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpMethod;
@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,12 +31,10 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/halls/{id}/video")
 public class HallVideoController {
     private static final long MAX_BYTES = 30L * 1024 * 1024;
-    private final RestClient rest;
-    private final String key;
+    private final HallVideoClient video;
 
-    public HallVideoController(RestClient rest, @Value("${BOOKING_ADMIN_KEY:}") String key) {
-        this.rest = rest;
-        this.key = key;
+    public HallVideoController(HallVideoClient video) {
+        this.video = video;
     }
 
     public record Link(String youtubeUrl) {}
@@ -84,12 +81,8 @@ public class HallVideoController {
 
     private ResponseEntity<?> forward(long id, HttpMethod method, MediaType type, Object body) {
         if (id < 1) return error(400);
-        if (key.isBlank()) return error(503);
         try {
-            var request = rest.method(method).uri("/api/admin/halls/{id}/video", id)
-                    .header("X-Admin-Key", key);
-            if (body != null) request.contentType(type).body(body);
-            JsonNode response = request.retrieve().body(JsonNode.class);
+            JsonNode response = video.exchange(id, method, type, body);
             State state = parse(response);
             if (state == null || (method == HttpMethod.DELETE && state.video() != null)
                     || (method == HttpMethod.PUT && !state.isType("YOUTUBE"))

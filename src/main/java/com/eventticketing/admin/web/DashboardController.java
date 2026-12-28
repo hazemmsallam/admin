@@ -1,6 +1,8 @@
 package com.eventticketing.admin.web;
 
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.HallClient;
+import com.eventticketing.admin.client.OrganizerClient;
+import com.eventticketing.admin.client.EventClient;
 import com.eventticketing.admin.client.dto.EventSummaryResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -12,15 +14,20 @@ import java.util.Comparator;
 @Controller
 public class DashboardController {
 
-    private final TicketingClient client;
+    private final EventClient client;
 
-    public DashboardController(TicketingClient client) {
+    private final HallClient hallClient;
+    private final OrganizerClient organizerClient;
+
+    public DashboardController(EventClient client, HallClient hallClient, OrganizerClient organizerClient) {
         this.client = client;
+        this.hallClient = hallClient;
+        this.organizerClient = organizerClient;
     }
 
     @GetMapping("/")
     public String dashboard(Model model) {
-        var halls = client.listHalls();
+        var halls = hallClient.listHalls();
         var events = client.listEvents();
         var now = Instant.now();
         // Choose upcoming dates first. Keep past events accessible, newest first.
@@ -34,7 +41,7 @@ public class DashboardController {
                 .filter(e -> "PUBLISHED".equals(e.status()) || "SOLD_OUT".equals(e.status()))
                 .sorted(Comparator.comparing(e -> !Boolean.TRUE.equals(e.featured())))
                 .limit(6).toList();
-        model.addAttribute("organizerCount", client.listOrganizers().size());
+        model.addAttribute("organizerCount", organizerClient.listOrganizers().size());
         model.addAttribute("hallCount", halls.size());
         model.addAttribute("eventCount", events.size());
         model.addAttribute("lineup", lineup.stream().limit(5).toList());

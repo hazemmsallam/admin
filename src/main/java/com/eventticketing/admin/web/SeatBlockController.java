@@ -1,22 +1,20 @@
 package com.eventticketing.admin.web;
 
-import org.springframework.beans.factory.annotation.Value;
+import com.eventticketing.admin.client.SeatAvailabilityClient;
+import com.eventticketing.admin.client.TicketingApiException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import java.util.*;
+import java.util.List;
 
 @Controller
 @RequestMapping("/events/{id}/seat-blocks")
 public class SeatBlockController {
-    private final RestClient rest;
-    private final String key;
-    private static final String PATH = "/api/admin/events/{id}/seat-blocks";
+    private final SeatAvailabilityClient availability;
 
-    public SeatBlockController(RestClient rest, @Value("${BOOKING_ADMIN_KEY:}") String key) {
-        this.rest=rest;
-        this.key=key;
+    public SeatBlockController(SeatAvailabilityClient availability) {
+        this.availability = availability;
     }
 
     @GetMapping
@@ -28,10 +26,9 @@ public class SeatBlockController {
     public String update(@PathVariable Long id,@RequestParam List<Long> seatIds,@RequestParam boolean blocked,
                          RedirectAttributes flash) {
         try {
-            var count=rest.put().uri(PATH,id).header("X-Admin-Key",key)
-                    .body(Map.of("seatIds",seatIds,"blocked",blocked)).retrieve().body(Integer.class);
+            int count = availability.update(id, seatIds, blocked);
             flash.addFlashAttribute("success",(blocked?"Seats closed · تم إغلاق المقاعد ":"Seats reopened · تم فتح المقاعد ")+count);
-        } catch (org.springframework.web.client.RestClientException ex) {
+        } catch (TicketingApiException | RestClientException ex) {
             flash.addFlashAttribute("error","Refresh and verify availability · تعذّر التعديل، راجع توافر المقاعد");
         }
         return page(id);

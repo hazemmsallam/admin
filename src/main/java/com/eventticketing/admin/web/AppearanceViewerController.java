@@ -1,5 +1,6 @@
 package com.eventticketing.admin.web;
 
+import com.eventticketing.admin.client.ViewerAssetClient;
 import com.eventticketing.admin.client.TicketingApiException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -7,7 +8,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.util.Set;
@@ -25,10 +25,10 @@ public class AppearanceViewerController {
             "/seating-tiers.js", "/amman-theatre.js", "/venue/linen.png", "/venue/linen.webp",
             "/vendor/three/OrbitControls.js", "/vendor/three/RoundedBoxGeometry.js",
             "/vendor/three/three.core.min.js", "/vendor/three/three.module.min.js");
-    private final RestClient rest;
+    private final ViewerAssetClient assets;
 
-    public AppearanceViewerController(RestClient rest) {
-        this.rest = rest;
+    public AppearanceViewerController(ViewerAssetClient assets) {
+        this.assets = assets;
     }
 
     @GetMapping("/viewer/v1/{*path}")
@@ -37,7 +37,7 @@ public class AppearanceViewerController {
         MediaType type = path.endsWith(".png") ? MediaType.IMAGE_PNG :
                 path.endsWith(".webp") ? MediaType.parseMediaType("image/webp") : JS;
         try {
-            var asset = rest.get().uri("/viewer/v1" + path).retrieve().toEntity(byte[].class);
+            var asset = assets.fetch(path);
             if (!asset.getStatusCode().is2xxSuccessful() || !type.isCompatibleWith(asset.getHeaders().getContentType())
                     || asset.getBody() == null || asset.getBody().length > 4 * 1024 * 1024) {
                 return ResponseEntity.status(502).build();

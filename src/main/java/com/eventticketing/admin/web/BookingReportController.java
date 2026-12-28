@@ -1,55 +1,27 @@
 package com.eventticketing.admin.web;
 
+import com.eventticketing.admin.client.BookingReportClient.Report;
+import com.eventticketing.admin.client.BookingReportClient;
+import com.eventticketing.admin.client.BookingReportClient.Breakdown;
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
+import com.eventticketing.admin.client.EventClient;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /** Current stored bookings. Operation attempts are a separate, short-lived timeline. */
 @Controller
 public class BookingReportController {
-    private static final DateTimeFormatter UTC =
-            DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm", Locale.ENGLISH).withZone(ZoneOffset.UTC);
-    private final RestClient rest;
-    private final TicketingClient client;
-    private final String key;
+    private final BookingReportClient reports;
+    private final EventClient client;
 
-    public record Breakdown(String status, long bookings, long quantity) {}
-
-    public record Row(Long bookingId, Long eventId, String eventName, String bookingStatus, String paymentStatus,
-                      int quantity, BigDecimal totalAmount, BigDecimal paymentAmount, Integer attempt, Instant createdAt,
-                      Instant expiresAt, Instant confirmedAt, long issued, String issue) {
-        public String created() { return UTC.format(createdAt); }
-        public String expires() { return UTC.format(expiresAt); }
-        public String confirmed() { return UTC.format(confirmedAt); }
-    }
-
-    public record Report(Instant asOf, int page, int pageSize, long total, long quantity,
-                         long confirmedQuantity, BigDecimal paidAmount, List<Breakdown> byStatus, List<Row> rows) {
-        public String updated() { return UTC.format(asOf); }
-        public long pages() { return Math.ceilDiv(total, pageSize); }
-        public long first() { return (long) page * pageSize + 1; }
-        public long last() { return first() + rows.size() - 1; }
-    }
-
-    public BookingReportController(RestClient rest, TicketingClient client,
-                                   @Value("${BOOKING_ADMIN_KEY:}") String key) {
-        this.rest = rest;
+    public BookingReportController(BookingReportClient reports, EventClient client) {
+        this.reports = reports;
         this.client = client;
-        this.key = key;
     }
 
     @GetMapping("/bookings")
@@ -78,7 +50,7 @@ public class BookingReportController {
         model.addAttribute("bookingStatus", bookingStatus);
         model.addAttribute("paymentStatus", paymentStatus);
         model.addAttribute("page", page);
-        if (key.isBlank()) {
+        if (!reports.configured()) {
             model.addAttribute("error", "Booking reports are not configured on this server.");
             return "booking-report";
         }
@@ -90,14 +62,7 @@ public class BookingReportController {
         }
         try {
             model.addAttribute("events", client.listEvents());
-            Report report = rest.get().uri(uri -> {
-                uri.path("/api/admin/booking-report");
-                if (eventId != null) uri.queryParam("eventId", eventId);
-                if (bookingId != null) uri.queryParam("bookingId", bookingId);
-                if (!bookingStatus.isEmpty()) uri.queryParam("bookingStatus", bookingStatus);
-                if (!paymentStatus.isEmpty()) uri.queryParam("paymentStatus", paymentStatus);
-                return uri.queryParam("page", page).build();
-            }).header("X-Admin-Key", key).retrieve().body(Report.class);
+            Report report = reports.report(eventId, bookingId, bookingStatus, paymentStatus, page);
             if (report == null || report.pageSize() < 1 || report.rows() == null || report.byStatus() == null) {
                 throw new RestClientException("Missing booking report");
             }

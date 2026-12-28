@@ -1,10 +1,11 @@
 package com.eventticketing.admin.web;
 
 import com.eventticketing.admin.client.TicketInventoryClient;
-import com.eventticketing.admin.client.TicketInventoryClient.TableOffer;
-import com.eventticketing.admin.client.TicketInventoryClient.TableSettings;
+import com.eventticketing.admin.client.TableSalesClient;
+import com.eventticketing.admin.client.TableSalesClient.TableOffer;
+import com.eventticketing.admin.client.TableSalesClient.TableSettings;
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.EventClient;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -22,10 +23,12 @@ import org.springframework.web.client.RestClientException;
 @Controller
 @RequestMapping("/events/{eventId}/tables")
 public class TableSalesController {
+    private final TableSalesClient sales;
     private final TicketInventoryClient inventory;
-    private final TicketingClient events;
+    private final EventClient events;
 
-    public TableSalesController(TicketInventoryClient inventory, TicketingClient events) {
+    public TableSalesController(TableSalesClient sales, TicketInventoryClient inventory, EventClient events) {
+        this.sales = sales;
         this.inventory = inventory;
         this.events = events;
     }
@@ -39,7 +42,7 @@ public class TableSalesController {
         if (event.pricing() != null) event.pricing().forEach(p -> prices.put(p.sectionId(), p.price()));
         model.addAttribute("prices", prices);
         try {
-            var offers = inventory.tables(eventId);
+            var offers = sales.tables(eventId);
             if (offers == null) throw new TicketingApiException(502, "Missing table settings.");
             var stock = !offers.isEmpty() && "DRAFT".equals(event.status()) ? inventory.inventory(eventId) : null;
             boolean editable = stock != null && !stock.external();
@@ -57,7 +60,7 @@ public class TableSalesController {
         if (settings.tables() == null) throw new TicketingApiException(400, "Missing table settings.");
         // Only the backend can atomically check draft status, ticket inventory and membership at save time.
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(inventory.replaceTableOverrides(eventId, settings));
+                .body(sales.replaceTableOverrides(eventId, settings));
     }
 
     @ExceptionHandler({TicketingApiException.class, RestClientException.class})

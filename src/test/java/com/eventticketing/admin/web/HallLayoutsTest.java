@@ -282,7 +282,7 @@ class HallLayoutsTest {
                 .andExpect(MockRestRequestMatchers.jsonPath("$.confirmTableChanges").value(true))
                 .andRespond(withSuccess(LAYOUT, MediaType.APPLICATION_JSON));
         mvc.perform(post("/halls/9/seats").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(draft))
-                .andExpect(status().isBadRequest()).andExpect(content().string(warning));
+                .andExpect(status().isUnprocessableEntity()).andExpect(content().string(warning));
         mvc.perform(post("/halls/9/seats").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content(draft.replace("\"seats\":[]", "\"seats\":[],\"confirmTableChanges\":true")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(9));

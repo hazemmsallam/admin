@@ -1,7 +1,7 @@
 package com.eventticketing.admin.web;
 
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.LayoutPresetClient;
 import com.eventticketing.admin.client.dto.CreateLayoutPresetRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/layout-presets")
 public class LayoutPresetController {
 
-    private final TicketingClient client;
+    private final LayoutPresetClient client;
 
-    public LayoutPresetController(TicketingClient client) {
+    public LayoutPresetController(LayoutPresetClient client) {
         this.client = client;
     }
 

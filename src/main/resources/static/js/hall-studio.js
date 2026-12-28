@@ -1,3 +1,4 @@
+import {planRoomBands} from './hall-room-plan.js';
 import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js';
 import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,forgetSurface,isDynamic,surfaceError} from './hall-surfaces.js';
 
@@ -369,21 +370,8 @@ function build(){
   });
   world.traverse(o=>{if(o.geometry&&!o.geometry.keep)o.geometry.dispose();if(o.isInstancedMesh&&o.dispose)o.dispose();});scene.remove(world);world=new T.Group();scene.add(world);blocks=[];walls=[];grips=[];eye=null;
   const sum={blocks:0,num:0,table:0,tables:0,ga:0},seat={num:[],table:[],tables:[],ga:[]};
-  const c=cos(stage.r),s=sin(stage.r),start=stage.front+2,W=(u,v)=>[stage.x+u*c+v*s,stage.z-u*s+v*c],loc=line.map(p=>{const x=p.x-stage.x,z=p.z-stage.z;return [x*c-z*s,x*s+z*c];}),ringed=S.rows==='ring';
-  let at,range,D,arcRadius,u0=min(...loc.map(p=>p[0]))+.9,u1=max(...loc.map(p=>p[0]))-.9;const list=[],e0=u0,e1=u1;
-  if(S.rows==='line'){D=max(...loc.map(p=>p[1]))-start-.7;if(S.side){u0+=4*ROW+1.5;u1-=4*ROW+1.5;}at=(m,d)=>W(m,start+d);range=()=>[u0,u1];}
-  else{
-    const R=ringed?stage.reach+2:max(9,stage.w*.8),v=ringed?0:start-R;arcRadius=R;D=max(...loc.map(p=>hypot(p[0],p[1]-v)))-R-.7;
-    const A=ringed?PI:clamp(atan2((u1-u0)/2,R+D*.3),.45,1.35);at=(m,d)=>{const r=R+d,a=m/r;return W(r*sin(a),v+r*cos(a));};range=d=>[-A*(R+d),A*(R+d)];
-  }
-  const n=ringed?S.cols*2:S.cols;let end=D,balc=null,rear=null,top=0;
-  if(S.balc&&end>9)end=(balc=end-5*ROW)-.15;
-  if(S.rear&&end>9){end=(rear=end-6*ROW)-1.6;top=.4+5*.36;}
-  let rowsOf=[];for(let d=0;end-d>=3*ROW;d+=S.per*ROW+GAP)rowsOf.push([d,min(S.per,floor((end-d)/ROW))]);
-  rowsOf.forEach(([d,r],t)=>{for(let k=0;k<n;k++)list.push(['floor',t,k,n,d,r,0,0,at,range]);});
-  if(S.side&&S.rows==='line')rowsOf.forEach(([d,r],t)=>{for(const [z,f] of [['left',(m,q)=>W(e0+4*ROW-q,start+m)],['right',(m,q)=>W(e1-4*ROW+q,start+m)]])list.push([z,t,0,1,0,4,.4,.36,f,()=>[d,d+r*ROW]]);});
-  if(rear!=null)for(let k=0;k<n;k++)list.push(['rear',0,k,n,rear,6,.4,.36,at,range]);
-  if(balc!=null){const y=(rear!=null?top:0)+3.4;top=y+4*.46;for(let k=0;k<n;k++)list.push(['balc',0,k,n,balc,5,y,.46,at,range]);}
+  const {bands:list, ringed, arcRadius, height} = planRoomBands(line, stage, S, ROW, GAP);
+  let top = height;
   for(const key of Object.keys(names))if(isDynamic(key)||/^p[0-9]+$/.test(key))delete names[key];
   Object.assign(names,S.linked||{});
   for(const [key,spec] of Object.entries(S.surfaces||{})){
@@ -768,21 +756,13 @@ async function saveDesign(){
         saving=true;
         $('save').disabled=true;
         $('save').textContent='جارٍ الحفظ…';
-        const send=()=>fetch(document.body.dataset.save,{method:'POST',credentials:'same-origin',
-            headers,body:JSON.stringify(draft)});
-        let response=await send();
-        if(!response.ok){
-            const message=await response.text();
-            if(response.status===400 && /confirmTableChanges|confirm.*table|table.*confirm/i.test(message)
-                && confirm('التعديل يؤثر على طاولات مرتبطة بفعاليات. هل تريد المتابعة؟\n'+message)){
-                draft.confirmTableChanges=true;
-                response=await send();
-            } else throw Error(message.slice(0,360)||'تعذّر حفظ التصميم.');
-        }
-        if(!response.ok)throw Error((await response.text()).slice(0,360));
-        if(response.redirected||!response.headers.get('content-type')?.includes('json'))
-            throw Error('انتهت الجلسة. سجّل الدخول مرة ثانية ثم أعد المحاولة.');
-        const result=await response.json();
+        const result = await globalThis.HallLayoutSave.saveHallLayout(
+            document.body.dataset.save, draft, headers, question => confirm(question), fetch, {
+                warning: message => 'التعديل يؤثر على طاولات مرتبطة بفعاليات. هل تريد المتابعة؟\n' + message,
+                expired: 'انتهت الجلسة. سجّل الدخول مرة ثانية ثم أعد المحاولة.'
+            }
+        );
+        if (result === null) return;
         if(!result.hallDesign||result.id!==hall.id)throw Error('تعذّر التأكد من حفظ التصميم. أعد فتح القاعة.');
         if(sent!==baseState()){
             throw Error('تم الحفظ، لكن المسودة تغيّرت أثناءه. أعد فتح التصميم قبل الحفظ التالي.');
@@ -793,7 +773,7 @@ async function saveDesign(){
         buttons();
         tip('تم حفظ التصميم على القاعة');
     } catch (err) {
-        $('saveError').textContent=err.message;
+        $('saveError').textContent=err.message.slice(0,360);
         $('errorBox').showModal();
     } finally {
         saving=false;

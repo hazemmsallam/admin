@@ -152,3 +152,47 @@ test('standing on a valid platform is insufficient if a chair crosses a drawn sa
     assert.ok(validSeatPlacement({...seat, sectionKey:'mixed',x:50}, sections, footprints));
     assert.equal(validSeatPlacement({...seat, sectionKey:'mixed',x:80}, sections, footprints), false);
 });
+
+test('typed table confirmation accepts translated text only for the recognized code', async () => {
+    const code = 'TABLE_CHANGE_CONFIRMATION_REQUIRED';
+    const typed = (message, value = code, status = 400) => ({
+        ...error(message, status), headers: new Headers({'X-Ticketing-Error-Code': value})
+    });
+    const calls = [];
+    const result = await saveHallLayout(url, {sections: []}, headers, text => {
+        assert.match(text, /راجع/);
+        return true;
+    }, async (_, request) => {
+        calls.push(request);
+        return calls.length === 1 ? typed('راجع', code, 422) : Response.json({id: 9});
+    });
+    assert.equal(result.id, 9);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].credentials, 'same-origin');
+    assert.equal(JSON.parse(calls[1].body).confirmTableChanges, true);
+    await assert.rejects(saveHallLayout(url, {}, headers, assert.fail, async () => typed(warning, 'OTHER')),
+        {status: 400, code: 'OTHER'});
+    await assert.rejects(saveHallLayout(url, {}, headers, assert.fail, async () => typed(warning, code, 503)),
+        {status: 503});
+});
+
+test('Studio cancellation and expired sessions do not retry or discard the draft', async () => {
+    const draft = {hallDesign: {id: 3}};
+    const labels = {warning: reason => 'studio ' + reason, expired: 'session timeout'};
+    const cancelled = await saveHallLayout(url, draft, headers, question => {
+        assert.match(question, /^studio /);
+        return false;
+    }, async () => error(warning), labels);
+    assert.equal(cancelled, null);
+    for (const reply of [new Response('<html>'), {redirected: true, ok: true}]) {
+        await assert.rejects(saveHallLayout(url, draft, headers, assert.fail, async () => reply, labels),
+            /session timeout/);
+    }
+    assert.deepEqual(draft, {hallDesign: {id: 3}});
+});
+
+test('an older backend can return a 422 prefix while other 422 errors never confirm', async () => {
+    assert.equal(await saveHallLayout(url, {}, headers, () => false, async () => error(warning, 422)), null);
+    await assert.rejects(saveHallLayout(url, {}, headers, assert.fail, async () => error('Other table rule', 422)),
+        {status: 422});
+});

@@ -17,16 +17,18 @@ public class TicketingClientConfig {
                 .baseUrl(properties.baseUrl())
                 .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {
                     int status = response.getStatusCode().value();
+                    String code = null;
                     String message = response.getStatusText();
                     try {
                         JsonNode node = objectMapper.readTree(response.getBody().readAllBytes());
-                        if (node.hasNonNull("message")) {
+                        if (node != null && node.path("code").isTextual()) code = node.get("code").asText();
+                        if (node != null && node.hasNonNull("message")) {
                             message = node.get("message").asText();
                         }
                     } catch (Exception ignored) {
                         // fall back to the status text
                     }
-                    throw new TicketingApiException(status, message);
+                    throw new TicketingApiException(status, message, code);
                 })
                 .build();
     }

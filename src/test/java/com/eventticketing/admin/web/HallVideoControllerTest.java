@@ -1,5 +1,7 @@
 package com.eventticketing.admin.web;
 
+import com.eventticketing.admin.client.AdminAccess;
+import com.eventticketing.admin.client.HallVideoClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +54,7 @@ class HallVideoControllerTest {
 
     @Test void requiresLoginAndConfiguredServerKey() throws Exception {
         mvc.perform(get(PATH)).andExpect(status().is3xxRedirection());
-        assertEquals(503, new HallVideoController(rest, "").current(8).getStatusCode().value());
+        assertEquals(503, new HallVideoController(new HallVideoClient(rest, new AdminAccess(""))).current(8).getStatusCode().value());
     }
 
     @Test @WithMockUser void csrfProtectsAllChanges() throws Exception {

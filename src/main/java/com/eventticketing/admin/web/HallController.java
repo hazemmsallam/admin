@@ -1,20 +1,18 @@
 package com.eventticketing.admin.web;
 
+import java.nio.charset.StandardCharsets;
+import com.eventticketing.admin.service.InitialSeatLayoutService;
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.HallClient;
 import com.eventticketing.admin.client.dto.CreateHallRequest;
 import com.eventticketing.admin.client.dto.HallImages;
 import com.eventticketing.admin.client.dto.HallLayout;
 import com.eventticketing.admin.client.dto.HallResponse;
-import com.eventticketing.admin.client.dto.SeatBuildItem;
-import com.eventticketing.admin.client.dto.SeatLayoutItem;
-import com.eventticketing.admin.client.dto.SeatResponse;
 import com.eventticketing.admin.client.dto.UpdateHallRequest;
 import com.eventticketing.admin.client.dto.UpdateHallSeatsRequest;
 import com.eventticketing.admin.client.dto.UpdateSeatLayoutRequest;
 import com.eventticketing.admin.web.form.HallEditForm;
 import com.eventticketing.admin.web.form.HallForm;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
@@ -36,8 +34,6 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -45,12 +41,15 @@ import java.util.Map;
 @RequestMapping("/halls")
 public class HallController {
 
-    private final TicketingClient client;
+    private static final MediaType TEXT_UTF8 = new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
+    private final HallClient client;
     private final ObjectMapper objectMapper;
+    private final InitialSeatLayoutService initialLayout;
 
-    public HallController(TicketingClient client, ObjectMapper objectMapper) {
+    public HallController(HallClient client, ObjectMapper objectMapper, InitialSeatLayoutService initialLayout) {
         this.client = client;
         this.objectMapper = objectMapper;
+        this.initialLayout = initialLayout;
     }
 
     // File-backed templates can be refreshed before the admin is restarted.
@@ -88,7 +87,12 @@ public class HallController {
         ra.addFlashAttribute("success", "Hall created.");
         if (created.seated()) {
             // Apply the layout the admin arranged in the builder; if none/failed, open the editor.
-            boolean applied = applyBuilderLayout(created, form.getLayoutJson(), ra);
+            boolean applied = false;
+            try {
+                applied = initialLayout.apply(created, form.getLayoutJson());
+            } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException ex) {
+                ra.addFlashAttribute("error", "Hall created, but the arranged layout could not be applied: " + ex.getMessage());
+            }
             return applied
                     ? "redirect:/halls/" + created.id()
                     : "redirect:/halls/" + created.id() + "?edit=true";
@@ -301,8 +305,16 @@ public class HallController {
         try {
             return ResponseEntity.ok(client.updateHallSeats(id, request));
         } catch (TicketingApiException ex) {
-            // Surface the API's message (e.g. "Cannot delete seats that have bookings: ...").
-            return ResponseEntity.badRequest().body(ex.getMessage());
+            // Keep the plain-text body for older editors. New editors use the stable machine code.
+            var response = ResponseEntity.status(ex.getStatus()).cacheControl(CacheControl.noStore())
+                    .contentType(TEXT_UTF8);
+            if (ex.getCode() != null && ex.getCode().matches("[A-Z][A-Z0-9_]{0,99}")) {
+                response.header("X-Ticketing-Error-Code", ex.getCode());
+            }
+            return response.body(ex.getStatus() >= 500 ? "Layout service unavailable." : ex.getMessage());
+        } catch (RestClientException ex) {
+            return ResponseEntity.status(502).cacheControl(CacheControl.noStore())
+                    .contentType(TEXT_UTF8).body("Layout service unavailable.");
         }
     }
 
@@ -315,51 +327,6 @@ public class HallController {
             ra.addFlashAttribute("error", ex.getMessage());
         }
         return "redirect:/halls";
-    }
-
-    /**
-     * Maps the builder's row/column-keyed seats onto the generated seat IDs and pushes them
-     * to the layout endpoint. Returns true if a layout was applied. A failure here is
-     * non-fatal: the hall already exists with its default layout, so the caller falls back
-     * to the interactive editor.
-     */
-    private boolean applyBuilderLayout(HallResponse created, String layoutJson, RedirectAttributes ra) {
-        if (layoutJson == null || layoutJson.isBlank()) {
-            return false;
-        }
-        try {
-            List<SeatBuildItem> builds =
-                    objectMapper.readValue(layoutJson, new TypeReference<List<SeatBuildItem>>() {});
-            if (builds.isEmpty()) {
-                return false;
-            }
-            Map<String, Long> idByKey = new HashMap<>();
-            for (SeatResponse seat : created.seats()) {
-                idByKey.put(seat.rowIndex() + ":" + seat.seatNumber(), seat.id());
-            }
-            List<SeatLayoutItem> items = new ArrayList<>();
-            for (SeatBuildItem b : builds) {
-                Long seatId = idByKey.get(b.r() + ":" + b.c());
-                if (seatId != null) {
-                    items.add(new SeatLayoutItem(seatId, b.x(), b.y(), b.rot(), b.w(), b.h(),
-                            blankToNull(b.section())));
-                }
-            }
-            if (items.isEmpty()) {
-                return false;
-            }
-            client.updateHallLayout(created.id(),
-                    new UpdateSeatLayoutRequest(created.layoutWidth(), created.layoutHeight(), items));
-            return true;
-        } catch (Exception ex) {
-            ra.addFlashAttribute("error",
-                    "Hall created, but the arranged layout could not be applied: " + ex.getMessage());
-            return false;
-        }
-    }
-
-    private static String blankToNull(String value) {
-        return (value == null || value.isBlank()) ? null : value.trim();
     }
 
     private CreateHallRequest toCreateRequest(HallForm form) {

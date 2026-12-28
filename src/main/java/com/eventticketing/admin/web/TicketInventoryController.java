@@ -1,13 +1,13 @@
 package com.eventticketing.admin.web;
 
+import com.eventticketing.admin.service.ImportPreviewService;
 import com.eventticketing.admin.client.TicketInventoryClient;
 import com.eventticketing.admin.client.TicketInventoryClient.Inventory;
 import com.eventticketing.admin.client.TicketInventoryClient.Row;
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.EventClient;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
-import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,35 +18,35 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.util.WebUtils;
 
 @Controller
 @RequestMapping("/events/{eventId}/ticket-inventory")
 public class TicketInventoryController {
-    private static final String PENDING = TicketInventoryController.class.getName() + ".pending";
     private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private final TicketInventoryClient client;
-    private final TicketingClient events;
+    private final EventClient events;
+    private final SessionImportReceipts receipts;
+    private final ImportPreviewService approvals;
 
     // Keep only a short-lived receipt in this authenticated session. The original File
     // stays in the browser and must be submitted again, unchanged, on confirmation.
-    private record Pending(long eventId, UUID receipt, Instant expiresAt, byte[] digest, String token) {}
     public record Review(Inventory inventory, List<Row> rows, int matched,
                          List<String> missingLabels, UUID receipt) {}
 
-    public TicketInventoryController(TicketInventoryClient client, TicketingClient events) {
+    public TicketInventoryController(TicketInventoryClient client, EventClient events,
+                                     SessionImportReceipts receipts, ImportPreviewService approvals) {
         this.client = client;
         this.events = events;
+        this.receipts = receipts;
+        this.approvals = approvals;
     }
 
     @GetMapping
     public String page(@PathVariable long eventId, HttpSession session, Model model) {
-        session.removeAttribute(PENDING);
+        receipts.replace(session, null);
         model.addAttribute("event", events.getEvent(eventId));
         try {
             model.addAttribute("inventory", client.inventory(eventId));
@@ -67,20 +67,12 @@ public class TicketInventoryController {
     @PostMapping(value="/preview", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Review> preview(@PathVariable long eventId, @RequestParam MultipartFile file,
                                           HttpSession session) throws IOException {
-        session.removeAttribute(PENDING);
+        receipts.replace(session, null);
         byte[] bytes = workbook(file);
         var preview = client.preview(eventId, bytes);
-        if (preview == null || preview.inventory() == null || preview.rows() == null) {
-            throw new TicketingApiException(502, "Could not read the inventory preview.");
-        }
-        UUID receipt = null;
-        if (preview.matched() > 0 && preview.previewToken() != null && !preview.previewToken().isBlank()
-                && preview.inventory().blockReason() == null
-                && preview.rows().stream().noneMatch(row -> row.error() != null && !row.error().isBlank())) {
-            receipt = UUID.randomUUID();
-            session.setAttribute(PENDING, new Pending(eventId, receipt, Instant.now().plusSeconds(600),
-                    digest(bytes), preview.previewToken()));
-        }
+        var pending = approvals.issue(eventId, bytes, preview);
+        if (pending != null) receipts.replace(session, pending);
+        UUID receipt = pending == null ? null : pending.receipt();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
                 new Review(preview.inventory(), preview.rows(), preview.matched(), preview.missingLabels(), receipt));
     }
@@ -90,18 +82,8 @@ public class TicketInventoryController {
             @RequestParam(defaultValue="") String receipt, @RequestParam(defaultValue="false") String verified,
             HttpSession session) throws IOException {
         byte[] bytes = workbook(file);
-        Pending pending;
-        synchronized (WebUtils.getSessionMutex(session)) {
-            pending = (Pending) session.getAttribute(PENDING);
-            if (!"true".equals(verified) || pending == null || pending.eventId() != eventId
-                    || !pending.receipt().toString().equals(receipt)
-                    || !pending.expiresAt().isAfter(Instant.now())
-                    || !MessageDigest.isEqual(pending.digest(), digest(bytes))) {
-                throw new TicketingApiException(409, "Preview this workbook again, then verify the assignments.");
-            }
-            session.removeAttribute(PENDING);
-        }
-        Inventory inventory = client.confirm(eventId, bytes, pending.token());
+        String token = receipts.consume(session, eventId, bytes, receipt, "true".equals(verified));
+        Inventory inventory = client.confirm(eventId, bytes, token);
         if (inventory == null) throw new TicketingApiException(502, "Reload the event to verify the import.");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(inventory);
     }
@@ -112,14 +94,6 @@ public class TicketInventoryController {
             throw new TicketingApiException(400, "Choose a nonempty .xlsx file up to 3 MB.");
         }
         return file.getBytes();
-    }
-
-    private static byte[] digest(byte[] bytes) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     @ExceptionHandler(TicketingApiException.class)

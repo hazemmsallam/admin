@@ -1,7 +1,7 @@
 package com.eventticketing.admin.web;
 
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.OrganizerClient;
 import com.eventticketing.admin.client.dto.CreateOrganizerRequest;
 import com.eventticketing.admin.client.dto.OrganizerResponse;
 import com.eventticketing.admin.web.form.OrganizerForm;
@@ -20,9 +20,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @RequestMapping("/organizers")
 public class OrganizerController {
 
-    private final TicketingClient client;
+    private final OrganizerClient client;
 
-    public OrganizerController(TicketingClient client) {
+    public OrganizerController(OrganizerClient client) {
         this.client = client;
     }
 

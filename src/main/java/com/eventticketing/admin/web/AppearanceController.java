@@ -1,10 +1,11 @@
 package com.eventticketing.admin.web;
 
+import com.eventticketing.admin.client.StadiumMediaClient;
 import com.eventticketing.admin.client.AppearanceClient;
 import com.eventticketing.admin.client.AppearanceClient.Appearance;
 import com.eventticketing.admin.client.AppearanceClient.Profile;
 import com.eventticketing.admin.client.TicketingApiException;
-import com.eventticketing.admin.client.TicketingClient;
+import com.eventticketing.admin.client.HallClient;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -19,25 +20,20 @@ import java.util.Map;
 @RequestMapping("/{scope:halls|events}/{id}/appearance")
 public class AppearanceController {
     private final AppearanceClient appearance;
-    private final TicketingClient ticketing;
+    private final HallClient halls;
+    private final StadiumMediaClient mediaClient;
 
-    public AppearanceController(AppearanceClient appearance, TicketingClient ticketing) {
+    public AppearanceController(AppearanceClient appearance, HallClient halls, StadiumMediaClient mediaClient) {
         this.appearance = appearance;
-        this.ticketing = ticketing;
+        this.halls = halls;
+        this.mediaClient = mediaClient;
     }
-
-    @org.springframework.beans.factory.annotation.Autowired
-    private org.springframework.web.client.RestClient mediaClient;
-    @org.springframework.beans.factory.annotation.Value("${BOOKING_ADMIN_KEY:}")
-    private String mediaKey;
 
     @PutMapping(value="/stadium-media", consumes=MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public Map<?,?> saveMedia(@PathVariable long id, @PathVariable String scope, @RequestBody Map<String,Object> media) {
         if (!"halls".equals(scope)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
-        return mediaClient.put().uri("/api/admin/layouts/{id}/stadium-media",id)
-                .header("X-Admin-Key", mediaKey).contentType(MediaType.APPLICATION_JSON)
-                .body(media).retrieve().body(Map.class);
+        return mediaClient.save(id, media);
     }
 
     @PostMapping(value="/stadium-media", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -46,22 +42,13 @@ public class AppearanceController {
                                 @RequestPart("file") org.springframework.web.multipart.MultipartFile file,
                                 @RequestPart("images") java.util.List<String> images) {
         if (!"halls".equals(scope)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
-        var parts = new org.springframework.util.LinkedMultiValueMap<String,Object>();
-        parts.add("file", file.getResource());
-        var headers = new org.springframework.http.HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        parts.add("images", new org.springframework.http.HttpEntity<>(images, headers));
-        return mediaClient.post().uri("/api/admin/layouts/{id}/stadium-media",id)
-                .header("X-Admin-Key",mediaKey).contentType(MediaType.MULTIPART_FORM_DATA)
-                .body(parts).retrieve().body(Map.class);
+        return mediaClient.upload(id, file.getResource(), images);
     }
 
     @GetMapping("/stadium-media/{file:stadium-[a-f0-9]{32}[.]mp4}")
     public void preview(@PathVariable String file, @RequestHeader(value="Range",required=false) String range,
                         jakarta.servlet.http.HttpServletResponse out) {
-        var request = mediaClient.get().uri("/uploads/{file}",file);
-        if (range != null && range.matches("bytes=[0-9]+-[0-9]*")) request.header("Range",range);
-        request.exchange((req,res) -> {
+        mediaClient.preview(file, range, res -> {
             out.setStatus(res.getStatusCode().value());
             if (res.getStatusCode().is2xxSuccessful()) {
                 out.setContentType("video/mp4");
@@ -71,7 +58,6 @@ public class AppearanceController {
                 }
                 res.getBody().transferTo(out.getOutputStream());
             }
-            return null;
         });
     }
 
@@ -80,11 +66,10 @@ public class AppearanceController {
         boolean event = "events".equals(scope);
         Appearance data = appearance.get(event, id);
         // A physical hall can have several saved layouts. An event keeps its own layout.
-        var hall = ticketing.getHall(data.layoutId());
+        var hall = halls.getHall(data.layoutId());
         model.addAttribute("hall", hall);
         if ("STADIUM".equals(hall.hallType())) {
-            model.addAttribute("stadiumMedia", mediaClient.get().uri("/api/admin/layouts/{id}/stadium-media", data.layoutId())
-                    .header("X-Admin-Key", mediaKey).retrieve().body(Map.class));
+            model.addAttribute("stadiumMedia", mediaClient.get(data.layoutId()));
         }
         model.addAttribute("eventScope", event);
         model.addAttribute("appearance", data);
