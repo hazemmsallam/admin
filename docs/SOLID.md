@@ -45,6 +45,15 @@ The following paths use `src/main/java/com/eventticketing/admin` as the Java roo
 5. A confirmed save uses the original serialized snapshot with `confirmTableChanges=true`, the same CSRF headers and same-origin credentials. This binds the retry to the local draft. It does not create a server-side revision lock. The backend must revalidate eligibility and booked-seat protections. Session redirects and non-JSON success pages are rejected.
 6. Refresh already-open editor tabs when rolling out. The older canvas only recognized a 400 and a specific English prefix. HTML and browser scripts should be released together.
 
+### Removing the last seated surface
+
+- In Hall Builder, [requestSurfaceDeletion](../src/main/resources/static/js/hall-surfaces.js) asks for confirmation using the saved name and key. Cancellation preserves the draft. Undo and redo restore the draft and its approvals together. Starting from Blank or Demo asks again at save time for any additional saved surfaces being replaced.
+- [surfaceSavePayload](../src/main/resources/static/js/hall-surfaces.js) sends only keys that were explicitly approved and are still absent. [readLayout](../src/main/resources/static/js/hall-shared.js) starts with no approvals. The exported hall design contains no authorization to delete content.
+- In V2, applying an edit updates the local draft. [seat-layout.js](../src/main/resources/static/js/seat-layout.js) computes the removal list from the saved stands when the operator saves. Importing a JSON file cannot pre-approve a deletion. Canceling the save leaves the draft editable.
+- The admin forwards the optional `confirmedRemovedSurfaceKeys` array to the backend. The independent table-change retry preserves the reviewed keys. A 409 for stale keys requires reloading the saved design. A 422 can indicate a booking, an imported ticket or the loss of all capacity for a published event. These refusals leave the saved design unchanged.
+
+Release the updated admin and backend together. For a smoke test, create and save a draft hall with one surface and two chairs. Cancel deletion once, then confirm, undo, redo, save and reopen. Verify that the room still exists with no surfaces or chairs. Repeat on a separate published test event and verify that removing all capacity is refused. See `hall-roundtrip.test.mjs`, `studio-stands.test.js`, `layout-save.test.js` and `HallLayoutsTest`.
+
 ## Geometry and inventory guarantees
 
 - `hall-room-plan.js` calculates stage-relative bands in metres, including circular and linear rows, mirrored side terraces, the rear level and balcony. It returns the existing tuple format used by `surfaceBands`. Wall clipping, interaction, preview and disposal of Three.js objects remain in the studio.

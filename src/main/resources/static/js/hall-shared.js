@@ -18,7 +18,9 @@ export function readLayout(hall,inferArc){
     const state={shape:'rect',w,l,h:7,stage:{form:'none',w:13,u:0,v:-1},items:[],look:'classic',
         ...design?.state,rows:'line',per:6,cols:1,floor:false,rear:false,side:false,balc:false,
         manual:true,linked:{},mounts:{},kindOf:{},info:{},base:{},locks:{},precision:emptyEdits(),textures:design?.scene.textures||{},
-        surfaces:{},lastSurface:0,keepStage:true};
+        surfaces:{},lastSurface:0,keepStage:true,
+        // Saved and imported designs cannot grant deletion approval.
+        confirmedRemovedSurfaceKeys:[],replacingLayout:false};
     const blocks=[],tables=hall.layoutObjects.filter(t=>t.tableKey);
     const placed=new Set(),usedSeats=new Set(),usedTables=new Set();
     for(const stand of hall.stands){

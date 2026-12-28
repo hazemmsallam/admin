@@ -79,6 +79,35 @@ export function forgetSurface(state,key){
         for(const k in group)if(belongs(k)||k===key)delete group[k];
     }
     delete state.surfaces[key];
+    if(state.linked)delete state.linked[key];
+    if(state.mounts)delete state.mounts[key];
+}
+const removalWarning='يشمل الحذف الأقسام والمقاعد والطاولات وسعة الدخول العام. ستفقد الفعاليات المرتبطة بهذا المخطط تلك الأماكن وأسعارها عند الحفظ.';
+export function requestSurfaceDeletion(state,key,entries,ask){
+    const slots=entries.filter(e=>e.zone===key);
+    const saved=slots[0]?.linked?.slot.stand;
+    const name=state.linked?.[key]||state.surfaces?.[key]?.name;
+    if(!name||(state.linked?.[key]&&!saved))return false;
+    const question=saved
+        ? 'حذف السطح المحفوظ «'+saved.name+'» ['+saved.key+']'+(saved.name===name?'':' (الاسم الجديد «'+name+'»)')+'؟\n'+removalWarning
+        : 'حذف «'+name+'» مع '+slots.filter(e=>e.kind!=='void').length+' أقسام من المسودة؟';
+    if(ask(question+' يمكنك التراجع قبل الحفظ.')!==true)return false;
+    if(saved&&saved.key!=='@floor')state.confirmedRemovedSurfaceKeys.push(saved.key);
+    forgetSurface(state,key);
+    return true;
+}
+// A Blank/Demo replacement can request a fresh confirmation. Missing geometry alone cannot.
+export function surfaceSavePayload(state,hall,draft,ask){
+    const kept=new Set(draft.stands.map(s=>s.key));
+    const approved=new Set(state.confirmedRemovedSurfaceKeys);
+    const removed=(hall.stands||[]).filter(s=>s.key!=='@floor'&&!kept.has(s.key));
+    const missing=removed.find(s=>!approved.has(s.key));
+    if(missing){
+        if(!state.replacingLayout)throw Error('لم تؤكّد حذف السطح المحفوظ «'+missing.name+'». تراجع عن التعديل واستخدم «حذف السطح» لكل سطح تريد إزالته.');
+        const names=removed.map(s=>'«'+s.name+'» ['+s.key+']').join('\n');
+        if(ask('حفظ التصميم البديل وحذف السطوح المحفوظة التالية؟\n'+names+'\n\n'+removalWarning)!==true)return null;
+    }
+    return {...draft,confirmedRemovedSurfaceKeys:removed.length?removed.map(s=>s.key):undefined};
 }
 export function surfaceControls(host){
     const choices=Object.entries(surfaceTypes).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('');

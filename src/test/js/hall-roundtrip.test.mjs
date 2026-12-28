@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {hallPayload} from '../../main/resources/static/js/hall-builder-layout.js';
+import {requestSurfaceDeletion,surfaceSavePayload} from '../../main/resources/static/js/hall-surfaces.js';
 import {layoutEntries,readLayout,anchorProps,inventoryNames} from '../../main/resources/static/js/hall-shared.js';
 import {prepare,project,validateEdits,identity} from '../../main/resources/static/js/hall-precision.js';
 
@@ -31,12 +32,87 @@ function reopen(data){
 }
 function edit(hall,update){
     const layout=reopen(hall),state=layout.state;
-    update(state);
+    update(state,layout);
     const entries=layoutEntries(layout,state);
     prepare(entries);
     return hallPayload({hall,state,layout,line:layout.ring,ring:layout.ring,stage:state.stage,
         entries:project(entries,state.precision),names:{},spots:[],height:7,colors:{}});
 }
+test('deleting the last seated surface needs a named confirmation and survives undo and redo only in this draft',()=>{
+    const hall=build('num','rear',0,rect);
+    let before,after;
+    const draft=edit(hall,(state,layout)=>{
+        state.linked.p1='Renamed';
+        const entries=layoutEntries(layout,state);
+        before=JSON.stringify(state);
+        assert.equal(requestSurfaceDeletion(state,'p1',entries,question=>{
+            assert.match(question,/Stand/);
+            assert.match(question,/hall-rear/);
+            assert.match(question,/Renamed/);
+            assert.match(question,/الفعاليات/);
+            assert.match(question,/مقاعد/);
+            return false;
+        }),false);
+        assert.equal(JSON.stringify(state),before);
+        assert.ok(requestSurfaceDeletion(state,'p1',entries,()=>true));
+        after=JSON.stringify(state);
+    });
+    assert.equal(draft.stands.length+draft.sections.length+draft.seats.length,0);
+    assert.ok(!JSON.stringify(draft).includes('confirmedRemovedSurfaceKeys'));
+    const undo=JSON.parse(before),redo=JSON.parse(after);
+    const restored=edit(hall,state=>Object.assign(state,undo));
+    assert.equal(restored.seats.length,2);
+    assert.equal(surfaceSavePayload(undo,hall,restored).confirmedRemovedSurfaceKeys,undefined);
+    assert.throws(()=>surfaceSavePayload(undo,hall,draft),/Stand/);
+    const request=surfaceSavePayload(redo,hall,draft);
+    assert.deepEqual(request.confirmedRemovedSurfaceKeys,['hall-rear']);
+    assert.equal(surfaceSavePayload(redo,hall,restored).confirmedRemovedSurfaceKeys,undefined);
+    const reopened=reopen(request);
+    assert.equal(reopened.blocks.length,0);
+    assert.deepEqual(reopened.state.confirmedRemovedSurfaceKeys,[]);
+});
+test('each missing saved key needs its own delete action, including split surfaces',()=>{
+    const hall=build('num');
+    hall.hallDesign.state.confirmedRemovedSurfaceKeys=['hall-rear','hall-rear-2'];
+    hall.hallDesign.state.replacingLayout=true;
+    const layout=reopen(hall),{state}=layout;
+    const blank={stands:[],confirmedRemovedSurfaceKeys:['hall-rear','hall-rear-2']};
+    assert.throws(()=>surfaceSavePayload(state,hall,blank,assert.fail),/Stand/);
+    const entries=layoutEntries(layout,state);
+    assert.ok(requestSurfaceDeletion(state,'p2',entries,()=>true));
+    const partial=edit(hall,s=>Object.assign(s,state));
+    assert.deepEqual(partial.seats.map(s=>s.standKey),['hall-rear']);
+    assert.deepEqual(surfaceSavePayload(state,hall,partial).confirmedRemovedSurfaceKeys,['hall-rear-2']);
+    assert.throws(()=>surfaceSavePayload(state,hall,blank),/Stand/);
+    assert.ok(requestSurfaceDeletion(state,'p1',entries,()=>true));
+    assert.deepEqual(surfaceSavePayload(state,hall,blank).confirmedRemovedSurfaceKeys,['hall-rear','hall-rear-2']);
+});
+test('an intentional blank or demo replacement still needs a fresh review of the exact saved surfaces',()=>{
+    const hall=build('num'),draft={stands:[]},state={replacingLayout:true};
+    assert.equal(surfaceSavePayload(state,hall,draft,()=>false),null);
+    const request=surfaceSavePayload(state,hall,draft,question=>{
+        for(const {key,name} of hall.stands){
+            assert.ok(question.includes(name));
+            assert.ok(question.includes('['+key+']'));
+        }
+        assert.match(question,/الفعاليات/);
+        return true;
+    });
+    assert.deepEqual(request.confirmedRemovedSurfaceKeys,['hall-rear','hall-rear-2']);
+    assert.equal(surfaceSavePayload(state,hall,draft,()=>false),null);
+    assert.deepEqual(draft,{stands:[]});
+    assert.throws(()=>surfaceSavePayload({},hall,draft,assert.fail),/Stand/);
+});
+test('draft-only surfaces and the implicit hall floor grant no saved deletion approval',()=>{
+    const hall={stands:[{key:'@floor'}]};
+    const state={surfaces:{s1:{name:'Temporary'}},precision:{shapes:{},chairs:{},numbers:{}},
+        kindOf:{},info:{},locks:{},confirmedRemovedSurfaceKeys:[]};
+    assert.ok(requestSurfaceDeletion(state,'s1',[{zone:'s1',kind:'void'}],()=>true));
+    assert.deepEqual(state.surfaces,{});
+    assert.deepEqual(state.confirmedRemovedSurfaceKeys,[]);
+    const request=surfaceSavePayload(state,hall,{stands:[],confirmedRemovedSurfaceKeys:['@floor','hall-s1']});
+    assert.deepEqual(JSON.parse(JSON.stringify(request)),{stands:[]});
+});
 test('turning a saved terrace into seats or an empty section drops the derived GA tiering',()=>{
     for(const mode of ['num','off']){
         const data=build('ga','rear',0,rect);

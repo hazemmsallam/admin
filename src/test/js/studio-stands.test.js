@@ -4,6 +4,7 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
 const {studioFromHall,linkStudioIds,studioSignature}=require('../../main/resources/static/js/studio-link.js');
+const {clearsSeatedSurfaces,confirmSurfaceRemovals}=require('../../main/resources/static/js/seat-layout.js');
 
 function editor(hall={layoutWidth:800,layoutHeight:600,seats:[],sections:[],layoutObjects:[]}){
     // The browser supplies radialBand alongside the import and export helpers.
@@ -313,6 +314,26 @@ function example(){
     e.choose('stand');e.field('rows',4);e.field('count',9);e.button({setting:'OUTDOOR'});e.place();e.set('surfaceUse','SEATED');
     return e;
 }
+test('V2 can preview deleting the last seated surface, undo it and save only after confirmation',()=>{
+    const hall=example().save();
+    assert.ok(hall.seats.length);
+    const e=editor(hall);
+    e.select();e.button({},'delete');
+    const draft=e.save();
+    assert.deepEqual([draft.stands,draft.sections,draft.seats],[[],[],[]]);
+    assert.equal(clearsSeatedSurfaces(hall.seats,hall.stands,draft.stands,true),true);
+    assert.equal(clearsSeatedSurfaces(hall.seats,hall.stands,draft.stands,false),false);
+    assert.equal(confirmSurfaceRemovals(hall.stands,draft,()=>false),false);
+    assert.equal(draft.confirmedRemovedSurfaceKeys,undefined);
+    e.undo();
+    const restored=e.save();
+    assert.equal(confirmSurfaceRemovals(hall.stands,restored,assert.fail),true);
+    assert.equal(restored.confirmedRemovedSurfaceKeys,undefined);
+    e.redo();
+    const ready=e.save();
+    assert.equal(confirmSurfaceRemovals(hall.stands,ready,()=>true),true);
+    assert.deepEqual(ready.confirmedRemovedSurfaceKeys,[hall.stands[0].key]);
+});
 test('auditorium is an explicit style and changing it preserves geometry, palette and trim',()=>{
     const hall=example().save();
     for(const style of ['GOLD-GOLD','ROSE-GOLD','NIGHT-SILVER']){

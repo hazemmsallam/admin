@@ -17,6 +17,7 @@ public record UpdateHallSeatsRequest(
         @JsonInclude(JsonInclude.Include.NON_NULL) List<StandItem> stands,
         @JsonInclude(JsonInclude.Include.NON_NULL) String architectureTemplate,
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode stadiumDesign,
-        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode hallDesign
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode hallDesign,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> confirmedRemovedSurfaceKeys
 ) {
 }

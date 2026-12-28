@@ -267,6 +267,19 @@ class HallLayoutsTest {
                 .param("sections[0].price","20")).andExpect(redirectedUrl("/events/2"));
     }
 
+    @Test void forwardsOnlyTheSpecificSurfaceDeletionTheEditorConfirmed() throws Exception {
+        String request = """
+                {"layoutWidth":900,"layoutHeight":600,"seats":[],"sections":[],"stands":[],"layoutObjects":[],
+                 "confirmedRemovedSurfaceKeys":["s1","s7"]}
+                """;
+        backend.expect(requestTo(API + "/halls/9/seats")).andExpect(method(HttpMethod.PUT))
+                .andExpect(MockRestRequestMatchers.content().json(request))
+                .andExpect(MockRestRequestMatchers.jsonPath("$.confirmTableChanges").doesNotExist())
+                .andRespond(withSuccess(LAYOUT, MediaType.APPLICATION_JSON));
+        mvc.perform(post("/halls/9/seats").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isOk());
+    }
+
     @Test void seatEditorForwardsConfirmationOnlyOnAnExplicitSecondRequest() throws Exception {
         String warning = "Confirm table changes: Table 4 affects Recital. Check ticket settings.";
         String draft = """
@@ -276,6 +289,7 @@ class HallLayoutsTest {
         backend.expect(requestTo(API + "/halls/9/seats")).andExpect(method(HttpMethod.PUT))
                 .andExpect(MockRestRequestMatchers.content().json(draft))
                 .andExpect(MockRestRequestMatchers.jsonPath("$.confirmTableChanges").doesNotExist())
+                .andExpect(MockRestRequestMatchers.jsonPath("$.confirmedRemovedSurfaceKeys").doesNotExist())
                 .andRespond(request -> { throw new TicketingApiException(422, warning); });
         backend.expect(requestTo(API + "/halls/9/seats")).andExpect(method(HttpMethod.PUT))
                 .andExpect(MockRestRequestMatchers.content().json(draft))

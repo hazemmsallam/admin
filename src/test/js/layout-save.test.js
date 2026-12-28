@@ -1,7 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { savedIds } = require('../../main/resources/static/js/section-identity.js');
-const { showLayoutSaveError, saveHallLayout, needsLayoutReload, fillSingleStandOutlines, planSectionMove, validSeatPlacement } =
+const { showLayoutSaveError, saveHallLayout, needsLayoutReload, fillSingleStandOutlines, planSectionMove,
+    validSeatPlacement, clearsSeatedSurfaces, confirmSurfaceRemovals } =
     require('../../main/resources/static/js/seat-layout.js');
 
 const url = '/halls/9/seats';
@@ -10,6 +11,39 @@ const warning = 'Confirm table changes: Table 4 affects Recital. Check ticket se
 function error(reason, status = 400) {
     return { ok: false, status, text: async () => reason };
 }
+
+test('a V2 preview cannot erase floor seats or seats on a retained surface', () => {
+    const saved = [{key: 'left'}, {key: 'right'}];
+    const seats = [{standKey: 'left'}, {standKey: 'right'}];
+    assert.equal(clearsSeatedSurfaces(seats, saved, [saved[1]], true), false);
+    assert.equal(clearsSeatedSurfaces([...seats, {standKey: ''}], saved, [], true), false);
+    assert.equal(clearsSeatedSurfaces([{standKey: '@floor'}], [{key: '@floor'}], [], true), false);
+    assert.equal(clearsSeatedSurfaces(seats, saved, [{key: 'right', empty: true}], true), false);
+    assert.equal(clearsSeatedSurfaces(seats, saved, saved.map(s => ({...s, empty: true})), false), true);
+});
+
+test('only absent saved keys are confirmed and preserved through a table retry', async () => {
+    const saved = [{name: 'Front', key: 's1'}, {name: 'Rear', key: 's2'}, {name: 'Upper', key: 's3'}];
+    const payload = {stands: [{key: 's2', name: 'Renamed'}, {key: 'new'}], confirmedRemovedSurfaceKeys: ['s2']};
+    assert.equal(confirmSurfaceRemovals(saved, payload, message => {
+        assert.match(message, /Front \[s1\]/);
+        assert.match(message, /Upper \[s3\]/);
+        assert.match(message, /Linked events/);
+        assert.doesNotMatch(message, /Rear|s2|Renamed/);
+        return true;
+    }), true);
+    const requests = [];
+    await saveHallLayout(url, payload, headers, () => true, async (_, request) => {
+        requests.push(JSON.parse(request.body));
+        return requests.length === 1 ? error(warning) : Response.json({id: 9});
+    });
+    assert.deepEqual(requests.map(body => body.confirmedRemovedSurfaceKeys), [['s1', 's3'], ['s1', 's3']]);
+    for (const stands of [undefined, null, payload.stands]) {
+        const unchanged = {stands, confirmedRemovedSurfaceKeys: ['s2']};
+        assert.equal(confirmSurfaceRemovals(payload.stands, unchanged, assert.fail), true);
+        assert.equal(unchanged.confirmedRemovedSurfaceKeys, undefined);
+    }
+});
 
 test('a normal save has no confirmation flag, including imported or previously confirmed drafts', async () => {
     const payload = { layoutWidth: 900, confirmTableChanges: true };

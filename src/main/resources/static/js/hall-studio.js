@@ -1,6 +1,6 @@
 import {planRoomBands} from './hall-room-plan.js';
-import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js';
-import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,forgetSurface,isDynamic,surfaceError} from './hall-surfaces.js';
+import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js?v=2';
+import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,requestSurfaceDeletion,surfaceSavePayload,isDynamic,surfaceError} from './hall-surfaces.js?v=2';
 
 import * as T from '../vendor/three/three.module.min.js';
 import {prepare,project,emptyEdits,validateEdits,inside as within,nearEdge} from './hall-precision.js';
@@ -746,10 +746,28 @@ function payload(){
     const {state,ring}=JSON.parse(baseState());
     return hallPayload({hall,state,ring,line,stage,walk:stageWalk,entries,spots,height:tall,names,colors:kinds,layout});
 }
+const saveErrors=new Map([
+    ['Surface deletion does not match the saved layout. Reload and confirm again.','لا يتطابق حذف السطوح مع المخطط المحفوظ. أعد فتح المخطط وأكّد الحذف من جديد.'],
+    ['Only delete seats on the confirmed surfaces. Reload and try again.','احذف المقاعد الموجودة على السطوح التي أكّدت حذفها فقط. أعد فتح المخطط وحاول من جديد.'],
+    ['A published event must keep a bookable section. Keep capacity or use another layout.','يجب أن يبقى في الفعالية المنشورة قسم قابل للحجز. أبقِ سعة متاحة أو استخدم مخططًا آخر.'],
+    ['An empty layout cannot replace existing seats.','لا يمكن استبدال المقاعد الحالية بمخطط فارغ.'],
+    ['An empty layout cannot replace existing terraces.','لا يمكن استبدال مدرّجات الوقوف الحالية بمخطط فارغ.'],
+    ['This design was changed elsewhere. Reload before editing.','تغيّر التصميم في مكان آخر. أعد فتحه قبل التعديل.'],
+    ['Save the room before removing existing seats or sections.','احفظ القاعة قبل حذف المقاعد أو الأقسام الحالية.'],
+    ['Cannot delete seats with imported tickets.','لا يمكن حذف مقاعد مرتبطة بتذاكر مستوردة.']
+]);
+function saveMessage(message){
+    return saveErrors.get(message)??message
+        .replace(/^Cannot delete seats that have bookings: (.+)$/,'لا يمكن حذف المقاعد المحجوزة التالية. $1')
+        .replace(/^Cannot delete sections that have bookings: (.+)$/,'لا يمكن حذف الأقسام التي عليها حجوزات. $1')
+        .replace(/^Table (.+) or one of its chairs is booked or on hold\. Keep it unchanged or clone this layout\.$/,'الطاولة «$1» أو أحد مقاعدها محجوز. أبقِها كما هي أو انسخ المخطط.')
+        .replace(/^Table (.+) has an imported table pass\. Keep its configuration or clone this layout\.$/,'للطاولة «$1» تذكرة مستوردة. أبقِ إعداداتها أو انسخ المخطط.');
+}
 async function saveDesign(){
     if(saving)return;
     try {
-        const draft=payload();
+        const draft=surfaceSavePayload(S,hall,payload(),question=>confirm(question));
+        if(!draft)return;
         const sent=baseState();
         const headers={'Content-Type':'application/json','Accept':'application/json'};
         headers[document.body.dataset.csrfHeader]=document.body.dataset.csrf;
@@ -773,7 +791,7 @@ async function saveDesign(){
         buttons();
         tip('تم حفظ التصميم على القاعة');
     } catch (err) {
-        $('saveError').textContent=err.message.slice(0,360);
+        $('saveError').textContent=saveMessage(err.message).slice(0,360);
         $('errorBox').showModal();
     } finally {
         saving=false;
@@ -874,10 +892,8 @@ function applySurface(){
  focusKey=key+'-0-0';closeSurface();refresh();
 }
 function deleteSurface(key){
- const s=S.surfaces?.[key]||(S.linked?.[key]?{name:S.linked[key]}:null);if(!s)return;
- const slots=entries.filter(e=>e.zone===key&&e.kind!=='void');
- if(!confirm('حذف «'+s.name+'» مع '+slots.length+' أقسام من المسودة؟ يمكنك التراجع قبل الحفظ.'))return;
- forgetSurface(S,key);if(S.linked)delete S.linked[key];focusKey='';closeSurface();refresh();
+ if(!requestSurfaceDeletion(S,key,entries,question=>confirm(question)))return;
+ focusKey='';closeSurface();refresh();
 }
 function syncSurfaces(active,missing){
  const selected=cur()?.zone;
@@ -967,7 +983,13 @@ for(const id of ['widthCm','pitchCm'])$(id).onchange=ev=>edit((o,e)=>{
 $('guests').onchange=()=>edit(o=>o.guests=+$('guests').value);
 $('policy').onchange=()=>edit(o=>{o.changePolicy=true;o.policy=$('policy').value});
 $('protect').onchange=()=>{if($('protect').checked)S.locks[focusKey]=cur().signature;else delete S.locks[focusKey];refresh()};
-function safeDesign(snap){if(Object.keys(S.locks).length)return tip('ألغِ محاكاة الحجوزات قبل استبدال القاعة.');S.tab='room';focusKey='';inside=null;mode='orbit';view=null;zoom=1;panX=panZ=0;restore(snap);commit();$('inspector').parentElement.scrollTop=0}
+function safeDesign(snap){
+    if(Object.keys(S.locks).length)return tip('ألغِ محاكاة الحجوزات قبل استبدال القاعة.');
+    S.tab='room';focusKey='';inside=null;mode='orbit';view=null;zoom=1;panX=panZ=0;
+    restore(snap);
+    if(hall.stands?.length)S.replacingLayout=true;
+    commit();$('inspector').parentElement.scrollTop=0;
+}
 function clearSeats(k){
     delete S.precision.numbers[k];
     for(const id in S.precision.chairs)if(id.startsWith(k+':'))delete S.precision.chairs[id];

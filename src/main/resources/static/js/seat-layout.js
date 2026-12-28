@@ -28,6 +28,33 @@
         typeof module !== 'undefined' && module.exports
             ? require('./layout-geometry.js') : globalThis.HallLayoutGeometry;
 
+    function removedSurfaces(saved, current) {
+        if (!Array.isArray(current)) return []; // Omitted means keep the saved stands.
+        const kept = new Set(current.map(stand => stand.key));
+        return saved.filter(stand => stand.key !== '@floor' && !kept.has(stand.key));
+    }
+
+    // Only a draft applied directly from V2 may preview removing the last seated
+    // surface. A JSON import cannot authorize that by supplying confirmation keys.
+    function clearsSeatedSurfaces(savedSeats, savedStands, current, fromV2) {
+        const removed = fromV2 ? removedSurfaces(savedStands, current) : [];
+        const cleared = new Set((removed.length ? removed : current.filter(stand => stand.empty))
+            .map(stand => stand.key));
+        return savedSeats.every(seat => seat.standKey && cleared.has(seat.standKey));
+    }
+
+    function confirmSurfaceRemovals(saved, payload, ask) {
+        delete payload.confirmedRemovedSurfaceKeys;
+        const removed = removedSurfaces(saved, payload.stands);
+        if (!removed.length) return true;
+        const question = uiText('Delete these saved surfaces and their contents?') + '\n\n' +
+            removed.map(stand => stand.name + ' [' + stand.key + ']').join('\n') + '\n\n' +
+            uiText('Saving will also remove their sections, seats, tables and admission capacity. Linked events may lose prices and availability. Cancel to keep your draft.');
+        if (ask(question) !== true) return false;
+        payload.confirmedRemovedSurfaceKeys = removed.map(stand => stand.key);
+        return true;
+    }
+
     function validSeatPlacement(seat, sections, footprints) {
         if (!seat.sectionKey && !seat.standKey) return true;
         const zone = sections.get(seat.sectionKey);
@@ -68,7 +95,7 @@
 
     if (typeof module !== "undefined" && module.exports && typeof document === "undefined") {
         module.exports = { showLayoutSaveError, saveHallLayout, needsLayoutReload, fitTierSeats,
-            fillSingleStandOutlines, planSectionMove, validSeatPlacement };
+            fillSingleStandOutlines, planSectionMove, validSeatPlacement, clearsSeatedSurfaces, confirmSurfaceRemovals };
         return;
     }
 
@@ -2534,6 +2561,7 @@
     const studioButton=document.getElementById('venueV2Button');
     function roomForSave(sections) {
         const room=structuredClone(roomDesign);
+        for (const stand of removedSurfaces(savedStands, stands)) delete room.scene.treadFrames?.[stand.key];
         const shapes=room.scene.chairShapes||{};
         // Bind chair finishes to the old section ID, even when two names are swapped.
         const saved=new Map(roomNames);
@@ -2613,7 +2641,7 @@
                     else if(venueStyle!==base.venueStyle&&draft.venueStyle!==venueStyle)
                         throw Error('Room style changed. Export your JSON and reopen V2 from this hall.');
                     linkStudioIds(resume.index,currentLayout(),draft,slots);
-                    const layout=normalizeImportedLayout(draft);
+                    const layout=normalizeImportedLayout(draft, {fromV2: true});
                     const kept=new Set(draft.seats.map(s=>s.id).filter(Boolean));
                     const removed=base.seats.filter(s=>s.id&&!kept.has(s.id)).length;
                     const warning=uiText('Update the hall draft from V2?')+(removed?uiText(' This removes '+removed+' existing seats.'):'');
@@ -2723,7 +2751,7 @@
         return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
     }
 
-    function normalizeImportedLayout(raw) {
+    function normalizeImportedLayout(raw, {fromV2 = false} = {}) {
         if (!raw || typeof raw !== "object") {
             throw new Error("The selected file does not contain a layout.");
         }
@@ -2863,10 +2891,12 @@
         }
         const chairless = tables.some(t => t.tableKey && t.guestCapacity > 0 &&
             t.sellingMode === "WHOLE_TABLE" && t.ticketMode === "PER_TABLE");
-        const explicitlyEmpty = new Set((Array.isArray(raw.stands) ? raw.stands : [])
-            .filter(stand => stand?.empty === true).map(stand => stand.key));
+        if (raw.stands == null && (stands.length || savedStands.length)) {
+            throw new Error("This draft has no stand data. Reopen V2 or import a layout with its stands.");
+        }
+        const importedStands = normalizeStands(raw.stands ?? [], seats, raw.layoutWidth, raw.layoutHeight);
         if (!seats.length && !chairless && savedState.length &&
-                !savedState.every(s => s.standKey && explicitlyEmpty.has(s.standKey)) && (!sections.length ||
+                !clearsSeatedSurfaces(savedState, savedStands, importedStands, fromV2) && (!sections.length ||
                 !sections.every(s => s.bookingMode === "GENERAL_ADMISSION" && s.capacity > 0 &&
                     (s.surfaceKey || s.tiering?.mode === "TERRACE") && s.points.length >= 3))) {
             throw new Error("An empty layout cannot replace existing seats.");
@@ -2875,10 +2905,6 @@
             throw new Error("The layout references a missing or non-seated section.");
         }
 
-        if (raw.stands == null && stands.length) {
-            throw new Error("This draft has no stand data. Reopen V2 or import a layout with its stands.");
-        }
-        const importedStands = normalizeStands(raw.stands ?? [], seats, raw.layoutWidth, raw.layoutHeight);
         const surfaceKeys = new Set(importedStands.map(s => s.key));
         if (sections.some(s => s.surfaceKey && !surfaceKeys.has(s.surfaceKey))) {
             throw new Error("The section references an unknown surface.");
@@ -3124,6 +3150,11 @@
     });
 
     // --- Save ----------------------------------------------------------------
+    function showCancelledSave() {
+        statusEl.textContent = "Save cancelled. Your draft is still here. Export JSON to keep a copy.";
+        statusEl.className = "layout-status dirty";
+    }
+
     function validateSeatPlacements() {
         var editor = window.HallSectionEditor;
         if (!editor) { return []; }
@@ -3197,6 +3228,9 @@
             statusEl.className = "layout-status error-text";
             return;
         }
+        if (!confirmSurfaceRemovals(savedStands, payload, question => window.confirm(question))) {
+            return showCancelledSave();
+        }
         statusEl.textContent = "Saving…";
         statusEl.className = "layout-status";
         btnSave.disabled = true;
@@ -3204,11 +3238,7 @@
 
         const priorShape=savingStudio && studioSignature(currentLayout(),true);
         saveHallLayout(seatsUrl, payload, layoutHeaders(), warning => window.confirm(warning)).then(function (hall) {
-            if (hall === null) {
-                statusEl.textContent = "Save cancelled. Your draft is still here. Export JSON to keep a copy.";
-                statusEl.className = "layout-status dirty";
-                return;
-            }
+            if (hall === null) return showCancelledSave();
             if(roomDesign){window.location.reload();return;}
             const savedIds = payload.sections && HallSectionIdentity.savedIds(payload, hall);
             if (needsLayoutReload(payload, hall, savedIds)) {
