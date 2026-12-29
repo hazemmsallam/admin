@@ -3,6 +3,10 @@ import {inventoryNames,writeLinked} from './hall-shared.js';
 // Coordinates are transformed once for the room, inventory and mobile scene together.
 export function hallPayload({hall, state, ring, line, stage, walk, entries, spots, height, names, colors, layout}) {
     const loaded=entries.filter(e=>e.linked);
+    for(const e of entries){
+        if(e.arrangeTables&&state.info[e.key]?.qty>e.limit)
+            throw Error('القسم «'+e.name+'» يتّسع لـ '+e.limit+' طاولة فقط. عدّل العدد أو اضغط «ملء القسم».');
+    }
     entries=entries.filter(e=>!e.linked);
     const scale = 24;
     const prior = hall.hallDesign;
@@ -92,12 +96,13 @@ export function hallPayload({hall, state, ring, line, stage, walk, entries, spot
         const code=e.part?prefix+'P'+(e.part+1):prefix;
         const rowCode=inventory.section(code,kind==='table'?'T':'R');
         const guests=state.info[sourceKey]?.guests||8;
+        const diameter=e.tableWidth??30;
         const keys=e.tablePlaces.map(([x,,z],j)=>{
             const tableKey=inventory.table('ht-'+key+'-'+(j+1)),p=xy([x,z]);
             const policy=state.info[sourceKey]?.policy||'seat';
             layoutObjects.push({objectType:'TABLE',tableKey,shape:'CIRCLE',
-                sectionKey:key,label:code+'T'+(j+1),layoutX:Math.round(p.x-15),layoutY:Math.round(p.y-15),
-                layoutZ:0,layoutWidth:30,layoutDepth:30,objectHeight:18,rotationDegrees:0,guestCapacity:guests,
+                sectionKey:key,label:code+'T'+(j+1),layoutX:Math.round(p.x-diameter/2),layoutY:Math.round(p.y-diameter/2),
+                layoutZ:0,layoutWidth:diameter,layoutDepth:diameter,objectHeight:18,rotationDegrees:0,guestCapacity:guests,
                 sellingMode:policy==='seat'?'INDIVIDUAL_SEATS':'WHOLE_TABLE',ticketMode:policy==='table'?'PER_TABLE':'PER_SEAT'});
             return tableKey;
         });

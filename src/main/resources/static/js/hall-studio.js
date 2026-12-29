@@ -1,10 +1,12 @@
 import {planRoomBands} from './hall-room-plan.js';
+import {compactTables,tableDefaults,tablePlanner,tableSize} from './hall-table-layout.js';
 import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js?v=2';
 import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,requestSurfaceDeletion,surfaceSavePayload,isDynamic,surfaceError} from './hall-surfaces.js?v=2';
 
 import * as T from '../vendor/three/three.module.min.js';
-import {prepare,project,emptyEdits,validateEdits,inside as within,nearEdge} from './hall-precision.js';
-import {fineTune} from './hall-tools.js';
+import {bounds,prepare,project,emptyEdits,validateEdits,inside as within,nearEdge} from './hall-precision.js';
+import {fineTune} from './hall-tools.js?v=2';
+import {aroundLabel,hallGuides,paintGuides,sectionFrames,snapRadius} from './hall-alignment.js';
 import {materialTiles} from './hall-tiles.js';
 import {hallPayload,stageBoundary} from './hall-builder-layout.js';
 const $=id=>document.getElementById(id),root=$('hb'),all=q=>[...root.querySelectorAll(q)],F=n=>Math.round(n).toLocaleString('en'),PI=Math.PI,Q=PI/2,{sin,cos,abs,min,max,hypot,atan2,floor}=Math;
@@ -53,11 +55,21 @@ function wallAt(x,z){
   for(let i=0,n=line.length;i<n;i++){
     const a=line[i],b=line[(i+1)%n],dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz,t=clamp(((x-a.x)*dx+(z-a.z)*dz)/l,0,1),px=a.x+t*dx,pz=a.z+t*dz,d=hypot(x-px,z-pz);
     if((a.z>z)!==(b.z>z)&&x<a.x+(z-a.z)/(b.z-a.z)*dx)ins=!ins;
-    if(d<best.d)best={d,x:px,z:pz,nx:-dz/Math.sqrt(l),nz:dx/Math.sqrt(l)};
+    if(d<best.d)best={d,x:px,z:pz,nx:-dz/Math.sqrt(l),nz:dx/Math.sqrt(l),edge:a.i};
   }
   best.inside=ins;return best;
 }
-function clear(x,z,m,rounding=0){
+// At a curved wall's midpoint two polygon segments tie for nearest. Neither
+// segment normal points down the symmetry axis. Use the actual arc normal
+// when docking on that axis, so a centred stage stays centred after reload.
+function dockingWall(x,z){
+  const w=wallAt(x,z);
+  if(w.edge==null||abs(ring[w.edge].b)<.02)return w;
+  const m=midOf(w.edge);
+  if(abs((x-m.x)*m.nz-(z-m.z)*m.nx)>1e-7)return w;
+  return {...w,x:m.x,z:m.z,nx:-m.nx,nz:-m.nz,d:hypot(x-m.x,z-m.z)};
+}
+function clear(x,z,m,rounding=0,table=false){
   // The persisted centre may be half a pixel closer to this same wall.
   let ins=false;const squared=max(0,m-rounding)**2;
   for(let i=0,n=line.length;i<n;i++){
@@ -74,11 +86,13 @@ function clear(x,z,m,rounding=0){
     // Only previously saved clearance buffers get a rounding allowance.
     // Actual room and stage footprints are still checked in full.
     const dx=x-o.x,dz=z-o.z,u=dx*o.c-dz*o.s,v=dx*o.s+dz*o.c;
-    const pad=o.saved?rounding:0;
+    // Prop footprints already allow room for a single chair. A table needs
+    // clearance for the rest of its footprint, including the outermost backs.
+    const pad=(o.saved?rounding:0)-(table?max(0,m-.25):0);
     if(o.q){
-      if((abs(dx)+pad)**2+(abs(dz)+pad)**2<o.q)return false;
+      if(pad<0?hypot(dx,dz)<Math.sqrt(o.q)-pad:(abs(dx)+pad)**2+(abs(dz)+pad)**2<o.q)return false;
     }else{
-      const margin=pad*(abs(o.c)+abs(o.s));
+      const margin=pad<0?pad:pad*(abs(o.c)+abs(o.s));
       if(u>o.a+margin&&u<o.b-margin&&v>o.e+margin&&v<o.f-margin)return false;
     }
   }
@@ -98,7 +112,7 @@ function dock(){
     const sx=(ax+bx)/hypot(ax+bx,az+bz),sz=(az+bz)/hypot(ax+bx,az+bz),d=wide/2/Math.tan(ang/2)+g.back+.3;
     return {...g,x:p.x+sx*d,z:p.z+sz*d,r:atan2(sx,sz)};
   }
-  const w=wallAt(x,z);
+  const w=dockingWall(x,z);
   if(!w.inside||w.d<min(g.back,3)+3.2){
     const edges=f==='disc'?[g.back]:f==='half'?[0,g.back]:[0,g.back+g.front],span=d=>[-1,1].map(q=>min(...edges.map(e=>{let k=0;while(k<wide&&wallAt(w.x+w.nx*(d+e)+w.nz*q*(k+.1),w.z+w.nz*(d+e)-w.nx*q*(k+.1)).inside)k+=.25;return k;})));let best=null;
     for(let d=.35;d<6;d+=.4){const [l,r]=span(d);if(!best||l+r>best.l+best.r+.6)best={d,l,r};if(l+r>=wide+.2)break;}
@@ -111,6 +125,8 @@ function dock(){
 }
 
 const canvas=$('hbView');
+// The server may still have the previous builder template in its view cache.
+if(!$('hbGuides'))canvas.insertAdjacentHTML('afterend','<svg id="hbGuides" aria-hidden="true" pointer-events="none"></svg>');
 let gl;
 try {
     gl=new T.WebGLRenderer({canvas,antialias:true,alpha:true});
@@ -130,7 +146,7 @@ function solid(parts){
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(n,3));g.keep=true;return g;
 }
 const bx=(w,h,d,x,y,z)=>new T.BoxGeometry(w,h,d).translate(x,y,z);
-const chair=solid([bx(.44,.42,.42,0,.24,0),bx(.44,.52,.09,0,.66,-.2)]),tableTop=solid([new T.CylinderGeometry(.62,.62,.74,14).translate(0,.4,0)]);
+const chair=solid([bx(.44,.42,.42,0,.24,0),bx(.44,.52,.09,0,.66,-.2)]),tableTop=solid([new T.CylinderGeometry(.5,.5,.75,24).translate(0,.375,0)]);
 const cushion=()=>bx(.44,.42,.42,0,.24,0);
 const chairModels={
     square:chair,
@@ -158,11 +174,11 @@ function part(g,geo,mat,w,h,d,x,y,z,ry=0){const m=put(new T.Mesh(geo,mat));m.sca
 const boxIn=(g,w,h,d,x,y,z,c,lit)=>part(g,cube,lit?glow(c):M(c),w,h,d,x,y,z),rod=(g,r,h,x,y,z,c)=>part(g,tube,M(c),r,h,r,x,y,z);
 function many(geo,mat,list){
   if(!list.length)return;const m=put(new T.InstancedMesh(geo,mat,list.length)),o=new T.Object3D();
-  list.forEach(([x,y,z,r,s=1],i)=>{o.position.set(x,y,z);o.rotation.y=r;o.scale.setScalar(s);o.updateMatrix();m.setMatrixAt(i,o.matrix);});world.add(m);
+  list.forEach(([x,y,z,r,s=1],i)=>{o.position.set(x,y,z);o.rotation.y=r;o.scale.set(s,geo===tableTop?1:s,s);o.updateMatrix();m.setMatrixAt(i,o.matrix);});world.add(m);
 }
 const things=hallProps({part,boxIn,rod,tube,ball,M,height:()=>tall});
 function settle(o){
-  const t=things[o.type],x=o.u*S.w/2,z=o.v*S.l/2,w=wallAt(x,z);
+  const t=things[o.type],x=o.u*S.w/2,z=o.v*S.l/2,w=dockingWall(x,z);
   const m=t.room*(t.room>1?o.s:1),on=t.wall||t.near&&(!w.inside||w.d<t.near),near=!w.inside||w.d<m,gap=on?.12:m,face=atan2(w.nx,w.nz);
   const p=on||near?{x:w.x+w.nx*gap,z:w.z+w.nz*gap,r:on||t.back?face:o.r,on,held:!on&&t.back}:{x,z,r:o.r};
   if(t.wide){
@@ -172,6 +188,7 @@ function settle(o){
   return p;
 }
 const paths={
+guides:'M3 7h18M3 17h18M7 3v18M17 3v18M10 12h4M12 10v4',
 layers:'M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5',
 room:'M3 20V5h18v15h-7m-4 0H3m5-7h4V5m4 9h5',
 stage:'M3 5h18v11H3zM2 20h20M7 5l2 4-2 7m10-11-2 4 2 7',
@@ -197,7 +214,8 @@ root.insertAdjacentHTML('afterbegin',`<header><div class="brand"><i data-ico="la
 <div id="inspector"></div>
 </aside>
 <section id="work">
-<div id="actions"><button id="undo" title="تراجع" aria-label="تراجع"><i data-ico="undo"></i></button><button id="redo" title="إعادة" aria-label="إعادة"><i data-ico="redo"></i></button></div>
+<div id="actions"><button id="undo" title="تراجع" aria-label="تراجع"><i data-ico="undo"></i></button><button id="redo" title="إعادة" aria-label="إعادة"><i data-ico="redo"></i></button>
+<button id="toggleGuides" title="خطوط المحاذاة والتثبيت التلقائي" aria-label="خطوط المحاذاة والتثبيت التلقائي" aria-pressed="true"><i data-ico="guides"></i></button></div>
 <div id="zoom"><button data-cam="in" aria-label="تقريب"><i data-ico="plus"></i></button><button data-cam="fit" aria-label="احتواء القاعة"><i data-ico="fit"></i></button><button data-cam="out" aria-label="إبعاد"><i data-ico="minus"></i></button></div>
 <div id="tip" role="status"></div><div id="legend"></div></section></main>
 <footer><div id="stats"></div><div class="end"><span id="dirty"></span><button id="export"><i data-ico="export"></i>تصدير JSON</button></div></footer>`);
@@ -237,7 +255,15 @@ panel('seats').insertAdjacentHTML('afterbegin',`<p id="noLayer" class="sub">أض
 <p class="sub" id="chairGap"></p>
 </div>
 <label class="field" id="qtyRow"><span id="qtyLabel"></span><input id="qty" type="number" min="1" step="1"></label>
-<label class="field" id="guestRow">كراسي لكل طاولة<select id="guests" style="width:78px;margin:0"><option>4</option><option>6</option><option>8</option></select></label>
+<div id="tableOptions" hidden>
+<div id="compactOffer" hidden>
+<button class="wide" id="compactTables" aria-describedby="compactHint"></button>
+<p id="compactHint" class="sub">قطر 90 سم، بدون تباعد إضافي بين الطاولات أو الصفوف.</p></div>
+<label class="field">كراسي لكل طاولة<select id="guests" style="width:78px;margin:0"></select></label>
+<label class="field">قطر الطاولة (سم)<input type="number" min="90" max="240" step="1" id="diameterCm"></label>
+<label class="field">بين الطاولات (سم)<input type="number" min="0" max="300" step="1" id="tableGapCm"></label>
+<label class="field">بين الصفوف (سم)<input type="number" min="0" max="300" step="1" id="rowGapCm"></label>
+<p class="sub" id="tableHint" aria-live="polite"></p></div>
 <button class="wide" id="resetQty">تعبئة حسب المساحة</button>
 <button class="wide" id="removeSlot">إزالة القسم</button>
 <div id="tablePolicy" hidden><h3>طريقة البيع والتذاكر</h3>
@@ -307,7 +333,7 @@ function updatePanel(sum,numbered){
  const cfg=S.info[e.key]||{},vacant=e.kind==='void',locked=!!S.locks[e.key],noSeats=vacant||e.kind==='off';
  choose($('zone'),active.filter(k=>!missing.includes(k)).map(k=>[k,names[k]]),e.zone);
  choose($('slot'),entries.filter(j=>j.zone===e.zone).map(j=>[j.key,j.name+(j.kind==='void'?' · متاح للإضافة':'')]),e.key);
- $('details').textContent=vacant?'مساحة متاحة. اختر المحتوى لإضافة قسم.':e.kind==='off'?'قسم فارغ بدون تذاكر':e.kind==='ga'?F(e.count)+' دخول عام · تقدير المساحة '+F(e.limit):e.kind==='table'&&!e.limit?'لا تتّسع هذه المساحة لطاولة':F(e.count)+' مقعد'+(e.kind==='table'?' على '+tables(e.tabs):'')+' · الحدّ '+F(e.limit)+(e.kind==='table'?' طاولة':' مقعد');
+ $('details').textContent=vacant?'مساحة متاحة. اختر المحتوى لإضافة قسم.':e.kind==='off'?'قسم فارغ بدون تذاكر':e.kind==='ga'?F(e.count)+' دخول عام · تقدير المساحة '+F(e.limit):F(e.count)+' مقعد · الحدّ '+F(e.limit)+' مقعد';
  $('sectionName').value=cfg.name||'';$('sectionName').placeholder=e.name;$('sectionName').disabled=vacant;
  for(const b of all('[data-choice]')){b.disabled=locked||b.dataset.choice==='table'&&!e.flat;b.setAttribute('aria-pressed',b.dataset.choice===e.kind)}
  $('colorRow').hidden=vacant;
@@ -319,9 +345,27 @@ function updatePanel(sum,numbered){
  $('pitchCm').value=cfg.pitchCm??55;
  $('chairGap').textContent='الفراغ بين الكراسي '+($('pitchCm').value-$('widthCm').value)+' سم على الأقل. تغيير التباعد قد يغيّر العدد والترقيم.';
  for(const id of ['sectionColor','chairShape','widthCm','pitchCm'])$(id).disabled=locked;
- $('qtyRow').hidden=$('resetQty').hidden=noSeats||!e.limit;$('guestRow').hidden=e.kind!=='table';$('guests').value=cfg.guests||8;
+ $('qtyRow').hidden=$('resetQty').hidden=noSeats||!e.limit;
+ $('tableOptions').hidden=e.kind!=='table'||!!e.linked?.same;
+ if(e.kind==='table'){
+    const tally=e.linked?.same?tables(e.tabs):'الطاولات '+F(e.tabs)+' من '+F(e.limit);
+    $('details').textContent=e.limit?F(e.count)+' مقعد · '+tally:'لا تتّسع المساحة لطاولة بكراسيها. صغّر القطر أو وسّع القسم.';
+    if(!e.linked?.same){
+        choose($('guests'),[4,5,6,7,8,9,10].map(n=>[n,n]),cfg.guests??tableDefaults.guests);
+        for(const id of ['diameterCm','tableGapCm','rowGapCm']){
+            $(id).value=cfg[id]??tableDefaults[id];
+            $(id).disabled=locked;
+        }
+        const {radius}=tableSize(cfg);
+        const more=tablePlanner({...compactTables,guests:cfg.guests,qty:1},clear,e.y0+.05)(e.polygon).limit;
+        $('compactOffer').hidden=locked||more<=e.limit;
+        $('compactTables').textContent='توزيع متقارب · '+tables(more);
+        $('tableHint').textContent=cfg.qty>e.limit&&e.limit?'العدد المطلوب '+F(cfg.qty)+' أكبر من السعة. قلّل العدد أو اختر «ملء القسم».':
+            'قطر المساحة مع الكراسي '+F(radius*200)+' سم. التباعد يُضاف بعد الكراسي.';
+    }
+ }
  $('qtyLabel').textContent=e.kind==='ga'?'سعة الدخول':e.kind==='table'?'عدد الطاولات':'عدد المقاعد';
- $('qty').max=e.limit;$('qty').value=e.kind==='table'?e.tabs:(e.kind==='num')?e.all.length:e.count;$('removeSlot').hidden=vacant;
+ $('qty').max=e.limit;$('qty').value=e.kind==='table'?(cfg.qty??e.tabs):(e.kind==='num')?e.all.length:e.count;$('removeSlot').hidden=vacant;
  $('tablePolicy').hidden=e.kind!=='table';$('policy').value=cfg.policy||'seat';$('lockRow').hidden=true;$('protect').checked=locked;
  $('lockNote').textContent=locked?'القسم محمي. ألغِ المحاكاة للسماح بتغيير أماكنه أو سعته.':'اضغط على أي مساحة بالمخطط لتعديلها.';
  for(const id of ['qty','guests','resetQty','removeSlot'])$(id).disabled=locked;
@@ -330,6 +374,7 @@ function updatePanel(sum,numbered){
     if(e.kind==='num'||e.kind==='table'){
         $('qty').disabled=true;$('guests').disabled=true;
         $('resetQty').hidden=false;$('resetQty').textContent='إعادة توزيع القسم';
+        if(e.kind==='table')$('lockNote').textContent='لتعديل القطر وعدد الكراسي والتباعد، اختر «إعادة توزيع القسم».';
     }
  }else $('resetQty').textContent='ملء القسم';
  }
@@ -337,6 +382,51 @@ function updatePanel(sum,numbered){
 }
 
 let stageWalk=0,layout=null;
+let guidesOn=true, guideLines=[], guideHeight=0;
+const gripBoxes=new Map();
+function roomFrame(){
+  const b=box2();
+  return {x:b.x0,z:b.z0,w:b.x1-b.x0,h:b.z1-b.z0};
+}
+function guideSelection(){
+  guideHeight=0;
+  if(!guidesOn||inside)return [];
+  const room=roomFrame();
+  if(S.tab==='layers'||S.tab==='seats'){
+    const e=cur();
+    if(!e)return [];
+    const stagePoints=S.keepStage?layout.stage:stageBoundary(stage,stageWalk);
+    const {active,peers}=sectionFrames(entries,e,S.tab==='layers',stagePoints);
+    guideHeight=e.y0;
+    return hallGuides(room,active,peers).lines;
+  }
+  if(S.tab!=='stage'&&S.tab!=='things')return [];
+  const id=down?.grip??(S.tab==='stage'?'stage':sel);
+  if(id==='stage')guideHeight=1.12;
+  const lines=hallGuides(room,gripBoxes.get(id),[...gripBoxes.values()]).lines;
+  if(id==='stage'&&stage.form==='disc'&&!existingStage()){
+    return aroundLabel(lines,stage.x,stage.z,stage.reach*.79);
+  }
+  return lines;
+}
+function dragPosition(x,z,free){
+  const guide=down.guide;
+  if(free||!guidesOn||!guide)return {x,z};
+  const {box,origin,peers,tolerance}=guide;
+  const moving={...box,x:box.x+x-origin.x,z:box.z+z-origin.z};
+  const {dx,dz}=hallGuides(guide.room,moving,peers,tolerance);
+  return {x:x+dx,z:z+dz};
+}
+function startGuides(id,origin){
+  const box=gripBoxes.get(id);
+  if(!box||!guidesOn)return;
+  const project=(x,z)=>new T.Vector3(x,0,z).project(cam);
+  const p=project(origin.x,origin.z);
+  const radius=q=>snapRadius(hypot((q.x-p.x)*canvas.clientWidth,(q.y-p.y)*canvas.clientHeight)/2);
+  const tolerance={x:radius(project(origin.x+1,origin.z)),z:radius(project(origin.x,origin.z+1))};
+  const peers=[...gripBoxes.values()].filter(b=>b!==box);
+  down.guide={box,origin,peers,tolerance,room:roomFrame()};
+}
 function existingStage(){
     const shape=stageBoundary(stage,stageWalk);
     if(!S.keepStage||layout.stage.length===shape.length&&shape.every(([x,z],i)=>hypot(x-layout.stage[i][0],z-layout.stage[i][1])<.001))return null;
@@ -370,7 +460,7 @@ function build(){
     return p;
   });
   world.traverse(o=>{if(o.geometry&&!o.geometry.keep)o.geometry.dispose();if(o.isInstancedMesh&&o.dispose)o.dispose();});scene.remove(world);world=new T.Group();scene.add(world);blocks=[];walls=[];grips=[];eye=null;
-  const sum={blocks:0,num:0,table:0,tables:0,ga:0},seat={num:[],table:[],tables:[],ga:[]};
+  const sum={blocks:0,num:0,table:0,tables:0,ga:0},seat={num:[],tables:[],ga:[]};
   const {bands:list, ringed, arcRadius, height} = planRoomBands(line, stage, S, ROW, GAP);
   let top = height;
   for(const key of Object.keys(names))if(isDynamic(key)||/^p[0-9]+$/.test(key))delete names[key];
@@ -383,30 +473,21 @@ function build(){
   const linked=S.linked?layoutEntries(layout,S,clear,S.keepStage?layout.stage:stageBoundary(stage,stageWalk)):[];
   for(const e of linked)top=max(top,e.y0+(e.rows-1)*e.rise);
   tall=max(S.h,top?top+2:0);
-  // Treat the table and its chairs as one footprint near aisles and props.
-  const tableFits=([x,z],guests)=>{
-      if(!clear(x,z,1.5))return false;
-      for(let j=0;j<guests;j++){
-          const a=2*PI*j/guests;
-          if(!clear(x+sin(a)*1.02,z+cos(a)*1.02,.25))return false;
-      }
-      return true;
-  };
   const edge=tint(look.base).lerp(tint(0xffffff),.35);
   for(const [zone,t,k,n,d0,rows,y0,rise,at,range,spec] of list){
     if(zone==='floor'&&!S.floor)continue;
-    const key=zone+'-'+t+'-'+k,cfg=S.info[key]||{},guests=cfg.guests||8,cap=cfg.qty||Infinity;
+    const key=zone+'-'+t+'-'+k,cfg=S.info[key]||{},cap=cfg.qty||Infinity;
     let kind=S.kindOf[key]||S.base[zone]||(S.manual?'void':'num');
     const vacant=kind==='void';if(vacant)kind='off';
     const rowNumbers=[],gridCols=[];
-    const begin=seat[kind]?.length||0,bt=seat.tables.length;
+    const begin=seat[kind]?.length||0;
     const flat=spec?spec.type==='flat':zone==='floor',fullRing=!spec&&ringed;
     if(kind==='table'&&!flat)kind='num';
     const suspended=spec?.structure==='SUSPENDED'||zone==='balc';
     const pos=[],col=[],foot=suspended?y0-.45:0,tone=tint(cfg.color||kinds[kind][1]).lerp(tint(0xffffff),kind==='ga'?.3:.62),m0=flat?.9:.5;
     const lim=d=>{const [a,b]=range(d),w=(b-a)/n;return [a+w*k+(k||fullRing?.65:0),a+w*(k+1)-(k<n-1||fullRing?.65:0)];},P=(f,d)=>{const [a,b]=lim(d);return at(a+(b-a)*f,d);};
     const quad=(a,b,e,f,q)=>{pos.push(...a,...b,...e,...a,...e,...f);for(let i=0;i<6;i++)col.push(q.r,q.g,q.b);},V=(p,y)=>[p[0],y,p[1]];
-    let cells=0,seats=0,tabs=0,limit=0;
+    let cells=0,seats=0,limit=0;
     for(let i=0;i<rows;i++){
       const d=d0+(i+.5)*ROW,[a,b]=lim(d),m=floor((b-a)/SEAT),y=y0+i*rise+.05,ok=[];if(m<(spec?1:2))continue;
       for(let j=0;j<m;j++){const p=P((j+.5)/m,d);ok.push(clear(p[0],p[1],spec ? .25 : m0)?p:null);}
@@ -442,22 +523,17 @@ function build(){
     }
     if(!cells&&!spec)continue;
     if(kind==='ga'){limit=max(1,Math.round(cells*SEAT*ROW*2/10)*10);seats=min(limit,cap)}
-    if(kind==='table')for(let i=0,r=max(1,floor(rows*ROW/2.6));i<r;i++){
-      const d=d0+rows*ROW*(i+.5)/r,[a,b]=lim(d),n=max(1,Math.ceil((b-a)/.3)),free=[];let on=null;
-      for(let j=0;j<=n;j++){const m=a+(b-a)*j/n;if(m>=a+1.38&&m<=b-1.38&&tableFits(at(m,d),guests)){if(!on)free.push(on=[m,m]);on[1]=m;}else on=null;}
-      for(const [f,l] of free)for(let j=0,q=floor((l-f)/2.6)+1;j<q;j++){const p=at(q>1?f+(l-f)*j/(q-1):(f+l)/2,d);if(++limit>cap)continue;tabs++;seats+=guests;seat.tables.push([p[0],y0+.05,p[1],0]);for(let e=0;e<guests;e++){const r=e*2/guests*PI;seat.table.push([p[0]+sin(r)*1.02,y0+.05,p[1]+cos(r)*1.02,r+PI]);}}
-    }
     if(zone==='balc')for(const q of [.05,.95]){const p=P(q,d0+.3);if(clear(p[0],p[1],.3))boxIn(world,.28,foot,.28,p[0],foot/2,p[1],look.post);}
-    const none=kind==='off'||kind==='table'&&!tabs;
-    const places=seat[kind]?.slice(begin)||[],tablePlaces=seat.tables.slice(bt);
+    const none=kind==='off';
+    const places=seat[kind]?.slice(begin)||[];
     const name=cfg.name||(spec?'قسم '+zone.slice(1)+'-'+(k+1):names[zone]+' '+(t*n+k+1));
-    const signature=JSON.stringify([kind,seats,places,tablePlaces,kind==='ga'?pos:[]]);
+    const signature=JSON.stringify([kind,seats,places,kind==='ga'?pos:[]]);
     const radius=spec?spec.type==='curved'?max(4,spec.width*.85):0:arcRadius||0;
-    entries.push({key,zone,name,flat,spec,radius,band:t,column:k,at,range,lim,start:d0,end:d0+rows*ROW,rows,y0,rise,rowNumbers,gridCols,kind:vacant?'void':kind,count:seats,tabs,limit,places,tablePlaces,signature});
+    entries.push({key,zone,name,flat,spec,radius,band:t,column:k,at,range,lim,start:d0,end:d0+rows*ROW,rows,y0,rise,rowNumbers,gridCols,kind:vacant?'void':kind,count:seats,tabs:0,limit,places,tablePlaces:[],signature,
+        arrangeTables:kind==='table'?tablePlanner(cfg,clear,y0+.05):null});
 
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals();
     const m=put(new T.Mesh(g,none?ghost:skin),!none&&rise);
-    if(!none){sum.blocks++;sum[kind]+=seats;sum.tables+=tabs;}
     m.userData={key,kind,none,flat,text:name+' · '+(vacant?'متاح لإضافة قسم':labels[kind])+(none?'':' · '+F(seats)+(kind==='ga'?' شخص':' مقعد'))};
     blocks.push(m);world.add(m);
     if(vacant&&(!spec||inside)&&!['seats','layers'].includes(S.tab))m.visible=false;
@@ -482,7 +558,6 @@ function build(){
     mesh.userData={key:e.key,kind:e.kind,none,flat:e.flat,text:e.name+' · '+(none?'مساحة فارغة':F(e.count))};
     mesh.visible=!none||!inside;
     blocks.push(mesh);world.add(mesh);entries.push(e);
-    if(!none){sum.blocks++;if(e.kind!=='num')sum[e.kind]+=e.count;sum.tables+=e.tabs}
     if(e.places.length){
         const [x,y,z]=e.places.at(-1);
         if(!eye||y+1.35>eye.y)eye={x,y:y+1.35,z};
@@ -491,9 +566,10 @@ function build(){
   prepare(entries);
   entries=project(entries,S.precision);
   const groups=new Map();
-  seat.tables=[];
-  sum.num=0;
   entries.forEach((e,i)=>{
+      if(!['off','void'].includes(e.kind)){
+          sum.blocks++;sum[e.kind]+=e.count;sum.tables+=e.tabs;
+      }
       if(e.places.length){
           const cfg=S.info[e.key],color=cfg?.color||kinds[e.kind][1];
           const model=e.kind==='ga'?'ga':e.kind==='table'?'square':cfg?.chairShape||'round';
@@ -504,14 +580,13 @@ function build(){
       }
       e.tablePlaces.forEach((p,i)=>{
           const saved=e.linked?.originalTables[i];
-          if(!saved){seat.tables.push(p);return}
+          if(!saved){seat.tables.push([...p,e.tableWidth/24]);return}
           const [x,y,z,a]=p,h=saved.objectHeight/24;
           const geo=saved.shape==='CIRCLE'?new T.CylinderGeometry(.5,.5,1,18):new T.BoxGeometry();
           const m=put(new T.Mesh(geo,M(0xf4efe4)));
           m.scale.set(saved.layoutWidth/24,h,saved.layoutDepth/24);
           m.rotation.y=a;m.position.set(x,y+h/2+saved.layoutZ/24,z);world.add(m);
       });
-      if(e.kind==='num')sum[e.kind]+=e.count;
       const mesh=blocks[i];
       e.signature=JSON.stringify([e.signature,e.polygon,e.live.map(s=>[s.id,s.p,s.label])]);
       if(e.changed){
@@ -527,7 +602,7 @@ function build(){
           const outline=new T.LineSegments(new T.EdgesGeometry(mesh.geometry,28),chosen?selectedLine:surfaceLine);
           outline.position.y=.04;world.add(outline);
       }
-      if(e.kind==='num')mesh.userData.text=e.name+' · '+labels[e.kind]+' · '+F(e.count)+' مقعد';
+      if(e.kind==='num'||e.kind==='table')mesh.userData.text=e.name+' · '+labels[e.kind]+' · '+F(e.count)+' مقعد';
   });
   if(previous&&!restoreGuard&&Object.keys(S.locks).some(key=>entries.find(e=>e.key===key)?.signature!==S.locks[key])){
     restore(previous);tip('لم يُطبّق التعديل لأنه يغيّر قسمًا عليه حجوزات تجريبية.');return;
@@ -569,7 +644,19 @@ function build(){
         deck.userData.grip='stage';world.add(deck);grips.push(deck);
     }
   }
+  gripBoxes.clear();
+  const measure=guidesOn&&!inside&&(S.tab==='stage'||S.tab==='things');
+  if(measure){
+    // Align the platform, not its optional catwalk, backdrop or label.
+    const deck=savedStage||stageBoundary(stage,0);
+    if(deck.length)gripBoxes.set('stage',bounds(deck));
+  }
   S.items.forEach((o,i)=>{const g=new T.Group(),p=spots[i];g.position.set(p.x,0,p.z);g.rotation.y=p.r;things[o.type].make(g,o.s,look,p.on,p);g.userData.grip=i;world.add(g);grips.push(g);
+    if(measure){
+      // Exclude the temporary selection ring from the physical footprint.
+      const b=new T.Box3().setFromObject(g,true);
+      if(!b.isEmpty())gripBoxes.set(i,{x:b.min.x,z:b.min.z,w:b.max.x-b.min.x,h:b.max.z-b.min.z});
+    }
     if(S.tab==='things'&&sel===i){const r=new T.Mesh(new T.RingGeometry(1,1.12,40),glow(0x2a78d6));const t=things[o.type];r.scale.setScalar(max(1.3,(t.trim?p.half:(t.ring||t.wide||t.room||1.4)*o.s)+.4));r.rotation.x=-Q;r.position.y=.12;g.add(r);}});
   lamps=new T.Group();world.add(lamps);
   for(let x=bb.x0+3.5;x<bb.x1-1;x+=6)for(let z=bb.z0+3.5;z<bb.z1-1;z+=6)if(wallAt(x,z).inside&&wallAt(x,z).d>1.6){
@@ -583,7 +670,14 @@ function build(){
   root.dataset.over=numbered>5000?'فوق حد الاستوديو الحالي للقاعات: 5,000 كرسي مرقّم':'';
   $('hbTotal').textContent=F(areaOf(line))+' م² · '+F(sum.blocks)+' بلوك · '+F(numbered)+(numbered&&numbered===sum.table?' كرسي مرقّم على '+tables(sum.tables):' كرسي مرقّم'+(bits.length?' (منهم '+bits.join(' و')+')':''))+(sum.ga?' · حوالي '+F(sum.ga)+' وقوف':'');
   canvas.setAttribute('aria-label','مجسّم القاعة: '+$('hbTotal').textContent);pick=null;if(inside)inside=insidePosition();marks(bb);note();draw();
-  updatePanel(sum,numbered);if(!held&&!movingSlider&&!restoreGuard)commit();
+  updatePanel(sum,numbered);
+  guideLines=guideSelection();
+  if(!guideLines.length)$('hbGuides').replaceChildren();
+  if(guideLines.length&&!root.dataset.over){
+    const hint=S.tab==='layers'||S.tab==='seats'?'اسحب في التعديل الدقيق':'اضغط Alt أثناء السحب للتحريك الحر';
+    $('hbNote').textContent='الأخضر للمحاذاة · البنفسجي للمنتصف · الأزرق للحواف · '+hint;
+  }
+  if(!held&&!movingSlider&&!restoreGuard)commit();
 }
 const tables=n=>n===1?'طاولة وحدة':n===2?'طاولتين':F(n)+(n<11?' طاولات':' طاولة');
 const hints={room:'اسحب أي زاوية زرقا عشان تعدّل الشكل، واسحب النقطة البيضا بنص الحيط عشان يصير مقوّس.',stage:'اسحب المسرح على أي حيط أو زاوية أو بنص القاعة، المقاعد المحفوظة تبقى بمواقعها.',things:'ضيف عنصر واسحبه على مكانه. الباب بلزق بالحيط، راجع مواقع العناصر بالنسبة للمقاعد المحفوظة.',layers:'أضف سطحًا أو اختر سطحًا رماديًا لتعديل موقعه وتقسيمه. تسميات السطوح تظهر هنا فقط.',seats:'اضغط على مساحة ملوّنة أو فارغة لاختيار القسم وتعديل محتواه.',look:'جرّب الخامات، ثم اختر «من الداخل» لمعاينة الإضاءة والسقف.'};
@@ -628,6 +722,17 @@ function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=f
   for(const q of walls)q.high.visible=q.nx*(cam.position.x-q.x)+q.nz*(cam.position.z-q.z)<0;
   }
   gl.render(scene,cam);
+  if(guideLines.length){
+    const layer=$('hbGuides');
+    layer.classList.toggle('moving',held||movingSlider);
+    const project=(x,z)=>{
+      v3.set(x,guideHeight,z).project(cam);
+      return v3.z>=-1&&v3.z<=1 ? [(v3.x+1)*w/2,(1-v3.y)*h/2] : null;
+    };
+    const outline=line.map(p=>project(p.x,p.z));
+    layer.style.clipPath=outline.every(Boolean)?'polygon('+outline.map(([x,y])=>x+'px '+y+'px').join(',')+')':'';
+    paintGuides(layer,guideLines,project);
+  }
   planLabels(w,h);const spot=(x,z)=>{v3.set(x,.1,z).project(cam);return [(v3.x+1)/2*w,(1-v3.y)/2*h];};
   for(const e of dots){const [x,y]=spot(e.at.x,e.at.z);e.style.left=x+'px';e.style.top=y+'px';}
   for(const e of tags){const [x,y]=spot(e.at.x,e.at.z),[a,b]=spot(e.at.x+e.at.nx,e.at.z+e.at.nz),l=hypot(a-x,b-y)||1;e.style.left=clamp(x+(a-x)/l*30,24,w-24)+'px';e.style.top=clamp(y+(b-y)/l*22,10,h-10)+'px';}
@@ -715,12 +820,19 @@ canvas.addEventListener('pointerdown',e=>{
   canvas.setPointerCapture(e.pointerId);down={x:e.clientX,y:e.clientY,spin,tilt,yaw,pitch,panX,panZ,moved:false};
   if(inside||S.tab!=='things'&&S.tab!=='stage')return;
   const g=gripAt(e);if(g===null||S.tab==='stage'&&g!=='stage')return;const p=floorAt(e),o=g==='stage'?stage:settle(S.items[g]);
-  if(p){down.grip=g;down.dx=o.x-p.x;down.dz=o.z-p.z;if(g!=='stage'&&things[S.items[g].type].wall)down.dx=down.dz=0;sel=g==='stage'?null:g;held=true;soon();}
+  if(p){down.grip=g;down.dx=o.x-p.x;down.dz=o.z-p.z;if(g!=='stage'&&things[S.items[g].type].wall)down.dx=down.dz=0;sel=g==='stage'?null:g;startGuides(g,o);held=true;soon();}
 });
 canvas.addEventListener('pointermove',e=>{
   if(!down){if(S.tab==='seats'&&!inside)light(find(e));else canvas.style.cursor=!inside&&(S.tab==='things'||S.tab==='stage')&&gripAt(e)!==null?'move':'grab';return;}
   const x=e.clientX-down.x,y=e.clientY-down.y;if(hypot(x,y)>5)down.moved=true;if(!down.moved)return;
-  if(down.grip!==undefined){const p=floorAt(e);if(!p)return;const o=down.grip==='stage'?S.stage:S.items[down.grip];o.u=(p.x+down.dx)/S.w*2;o.v=(p.z+down.dz)/S.l*2;if(down.grip==='stage'){S.keepStage=false;stage=dock();around();paint();}soon();}
+  if(down.grip!==undefined){
+    const p=floorAt(e);if(!p)return;
+    const o=down.grip==='stage'?S.stage:S.items[down.grip];
+    const target=dragPosition(p.x+down.dx,p.z+down.dz,e.altKey);
+    o.u=target.x/S.w*2;o.v=target.z/S.l*2;
+    if(down.grip==='stage'){S.keepStage=false;stage=dock();around();paint();}
+    soon();
+  }
   else if(inside){yaw=down.yaw+x*.005;pitch=clamp(down.pitch+y*.004,-1.1,1.1);draw();}
   else if(mode==='plan'){
     panX=down.panX-x*(cam.right-cam.left)/canvas.clientWidth;
@@ -731,7 +843,7 @@ canvas.addEventListener('pointerup',e=>{const d=down;down=null;held=false;if(!d)
   if(S.tab==='things'&&sel!==null){sel=null;return soon();}
   if(!['layers','seats'].includes(S.tab)||inside)return;const m=find(e);if(!m)return;
   if(S.tab==='layers')chooseSurface(entries.find(a=>a.key===m.userData.key).zone);else selectEntry(m.userData.key);});
-canvas.addEventListener('pointercancel',()=>{down=null;held=false;});canvas.addEventListener('pointerleave',()=>{if(!down&&pick)light(null);});
+canvas.addEventListener('pointercancel',()=>{down=null;held=false;soon();});canvas.addEventListener('pointerleave',()=>{if(!down&&pick)light(null);});
 canvas.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();zoom=clamp(zoom*(e.deltaY>0?1.08:.92),.3,1.8);draw();},{passive:false});
 for(const b of all('[data-shape]')){const l=trace(make(b.dataset.shape,24,b.dataset.shape==='round'?24:28));b.insertAdjacentHTML('afterbegin','<svg viewBox="-16 -16 32 32" aria-hidden="true"><path d="M'+l.map(p=>p.x.toFixed(1)+' '+p.z.toFixed(1)).join('L')+'Z"/></svg>');}
 new ResizeObserver(draw).observe(canvas.parentElement);
@@ -995,7 +1107,14 @@ for(const id of ['widthCm','pitchCm'])$(id).onchange=ev=>edit((o,e)=>{
         tip('تمت زيادة التباعد لترك 5 سم بين الكراسي.');
     }
 });
-$('guests').onchange=()=>edit(o=>o.guests=+$('guests').value);
+for(const id of ['diameterCm','tableGapCm','rowGapCm'])$(id).onchange=ev=>edit((o,e)=>{
+    const input=ev.target;
+    if(!Number.isInteger(input.valueAsNumber)||!input.validity.valid){
+        tip('أدخل عددًا صحيحًا من '+input.min+' إلى '+input.max+' سم.');return;
+    }
+    if(e.arrangeTables)o[id]=input.valueAsNumber;
+});
+$('guests').onchange=()=>edit((o,e)=>{if(e.arrangeTables)o.guests=+$('guests').value});
 $('policy').onchange=()=>edit(o=>{o.changePolicy=true;o.policy=$('policy').value});
 $('protect').onchange=()=>{if($('protect').checked)S.locks[focusKey]=cur().signature;else delete S.locks[focusKey];refresh()};
 function safeDesign(snap){
@@ -1030,10 +1149,16 @@ function action(b){
  if(d.choice)return edit((o,e)=>{if(e.kind!==d.choice){clearSeats(e.key);S.kindOf[e.key]=d.choice;delete o.qty}});
  if(d.tab){$('inspector').parentElement.scrollTop=0;if(inside){mode='orbit';inside=null}}
  switch(b.id){
+ case 'compactTables':edit((o,e)=>{
+    if(!e.arrangeTables)return;
+    Object.assign(o,compactTables);delete o.qty;
+ });break;
+ case 'toggleGuides':
+   guidesOn=!guidesOn;b.setAttribute('aria-pressed',String(guidesOn));refresh();break;
  case 'fineSurface':case 'fineSection':{
    if(!entries.length)return;
    const stagePoints=S.keepStage?layout.stage:stageBoundary(stage,stageWalk);
-   fineTune({entries,focusKey,state:S,line:line.map(p=>[p.x,p.z]),stagePoints,names,clear,mode:b.id==='fineSurface'?'surface':'section',
+   fineTune({entries,focusKey,state:S,line:line.map(p=>[p.x,p.z]),stagePoints,names,clear,guidesOn,mode:b.id==='fineSurface'?'surface':'section',
        onApply:(edits,k)=>{S.precision=edits;focusKey=k;refresh()}});
    break;
  }
@@ -1043,7 +1168,12 @@ function action(b){
  case 'demo':if(confirm('استبدال المسودة بالمثال؟ يمكنك التراجع قبل الحفظ.'))safeDesign(initial);break;
  case 'resetQty':edit((o,e)=>{
     if(e.linked&&e.linked.same){
-        if(!confirm('سيُستبدل توزيع هذا القسم فقط وقد تتغيّر أرقام الكراسي ومعرّفاتها. متابعة؟'))return;
+        const change=e.kind==='table'?'سيُستبدل توزيع القسم بطاولات دائرية موحّدة وقد تتغيّر أرقام الطاولات والكراسي ومعرّفاتها. متابعة؟':'سيُستبدل توزيع هذا القسم فقط وقد تتغيّر أرقام الكراسي ومعرّفاتها. متابعة؟';
+        if(!confirm(change))return;
+        if(e.kind==='table'){
+            if(!(o.guests>=4&&o.guests<=10))o.guests=tableDefaults.guests;
+            if(!(o.diameterCm>=90&&o.diameterCm<=240))o.diameterCm=tableDefaults.diameterCm;
+        }
         o.redistribute=true;clearSeats(e.key);
     }
     delete o.qty;

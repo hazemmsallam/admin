@@ -62,6 +62,18 @@ export function project(entries,edits){
         const surface=surfaces.get(e.zone),local=transform(edits.shapes[e.key],e.raw.map(surface));
         const map=p=>local(surface(p));
         const turn=(edits.shapes[e.zone]?.turn||0)+(edits.shapes[e.key]?.turn||0);
+        const shape={map,surface,turn,handles:local.handles,polygon:e.raw.map(map),
+            changed:!!(edits.shapes[e.zone]||edits.shapes[e.key])};
+        // Repack only generated tables, after both control cages are applied.
+        // A saved table and its members retain their identities and relative positions.
+        if(e.arrangeTables){
+            const plan=e.arrangeTables(shape.polygon);
+            const live=plan.places.map((p,index)=>{
+                const row=plan.rowNumbers[index],col=plan.gridCols[index];
+                return {p,index,row,col,grid:col,id:e.key+':'+row+':'+col};
+            });
+            return {...e,...shape,...plan,live,all:live};
+        }
         const position=([x,y,z,a,size],change,center)=>{
             let [u,v]=map([x,z]);
             if(center){ // Move the whole table but keep each chair on its circle.
@@ -85,8 +97,7 @@ export function project(entries,edits){
                 return vertical?c||r:r||c;
             }).forEach((s,i)=>{s.label=prefix+'-'+(first+i)});
         }
-        return {...e,map,surface,turn,all,live,handles:local.handles,polygon:e.raw.map(map),places:live.map(s=>s.p),
-            changed:!!(edits.shapes[e.zone]||edits.shapes[e.key]),
+        return {...e,...shape,all,live,places:live.map(s=>s.p),
             rowNumbers:live.map(s=>s.row),tablePlaces:e.originalTables.map(p=>position(p)),
             count:chairs?live.length:e.count};
     });
@@ -178,7 +189,11 @@ export function validateEdits(entries,edits,clear,outline){
         // Layout centres are stored at integer pixel offsets (24 px per metre).
         // Only a round trip of the same inventory can introduce this uncertainty.
         const rounding=e.linked?.same&&!e.changed&&!e.linked.resized ? .5/24 : 0;
-        if(e.kind==='table'&&e.tablePlaces.some(([x,,z])=>!clear(x,z,1.5,rounding)))
+        if(e.kind==='table'&&e.tablePlaces.some(([x,,z],i)=>{
+            const old=e.linked?.originalTables[i];
+            const radius=e.tableRadius??(old?Math.max(old.layoutWidth,old.layoutDepth)/48:1.5);
+            return !clear(x,z,radius,rounding,true);
+        }))
             throw Error('طاولة قريبة من عائق في «'+e.name+'».');
         for(const s of e.live){
             if(s.label){

@@ -1,6 +1,7 @@
 // The layout response is the source of geometry and inventory for both editors.
 // Convert pixels to metres for the scene only. Keep identities, axes and table membership.
 import {bounds,emptyEdits,inside,nearEdge,wrap} from './hall-precision.js';
+import {savedTableSettings,tablePlanner} from './hall-table-layout.js';
 const unit=24, rad=Math.PI/180;
 const centre=(o,depth)=>[o.layoutX+o.layoutWidth/2,o.layoutY+depth/2];
 const box=p=>{const {x,z,w,h}=bounds(p);return [x+w/2,z+h/2]};
@@ -38,13 +39,14 @@ export function readLayout(hall,inferArc){
             for(const seat of seats)usedSeats.add(seat.id);
             for(const t of objects)usedTables.add(t.tableKey);
             const mode=kind(s,objects);
+            const polygon=s?.points?.length?poly(s.points):outline;
             state.kindOf[key]=mode;
             state.info[key]={name:s?.name,color:s?.color,chairShape:design?.scene.chairShapes?.[s?.name]||'round',
                 widthCm:seats.length?Math.min(60,Math.max(38,seats[0].layoutWidth*3+20)):44,
                 ...(objects.length?{policy:policy(objects[0]),guests:objects[0].guestCapacity}:{}),
+                ...savedTableSettings(objects,polygon),
                 ...(mode==='ga'?{qty:s.capacity}:{})};
-            return {key,zone,column:i,outline,stand,source:s,mode,seats,objects,
-                polygon:s?.points?.length?poly(s.points):outline};
+            return {key,zone,column:i,outline,stand,source:s,mode,seats,objects,polygon};
         });
         const ref=design?.scene.treadFrames?.[stand.key];
         const arc=!ref&&stand.type==='CURVED_TIERED'&&stand.key.startsWith('hall-')
@@ -98,12 +100,12 @@ function grid(polygon,pitch,depth,margin){
     }
     return result;
 }
-function refill(polygon,prof,cfg,table,clear){
+function refill(polygon,prof,cfg,clear){
     const c=Math.cos(prof.angle),s=Math.sin(prof.angle);
     const local=polygon.map(([x,z])=>[x*c+z*s,z*c-x*s]);
     const radius=.22*(cfg.widthCm||44)/44;
-    const pitch=table?2.6:Math.max((cfg.pitchCm||55)/100,radius*2+.01);
-    if(prof.frame&&!table){
+    const pitch=Math.max((cfg.pitchCm||55)/100,radius*2+.01);
+    if(prof.frame){
         const {x,y,inner}=prof.frame,points=[];
         const {x:left,w}=bounds(local),centre=x*c+y*s;
         for(let row=0;row<prof.rows;row++){
@@ -120,16 +122,9 @@ function refill(polygon,prof,cfg,table,clear){
         }
         return points;
     }
-    return grid(local,pitch,table?2.6:.95,table?1.25:radius)
+    return grid(local,pitch,.95,radius)
         .map(({p:[u,v],row,col})=>({p:[u*c-v*s,u*s+v*c],row,col}))
-        .filter(({p:[x,z]})=>{
-            if(!clear(x,z,table?1.5:radius))return false;
-            if(table)for(let j=0,n=cfg.guests||8;j<n;j++){
-                const angle=j*2*Math.PI/n;
-                if(!clear(x+Math.sin(angle)*1.02,z+Math.cos(angle)*1.02,.25))return false;
-            }
-            return true;
-        });
+        .filter(({p})=>clear(...p,radius));
 }
 export function layoutEntries(layout,state,clear=()=>true,stage=layout.stage){
     const entries=[];
@@ -160,24 +155,13 @@ export function layoutEntries(layout,state,clear=()=>true,stage=layout.stage){
                         centres.push(byKey.get(s.tableKey));originalSeats.push(s);
                     }
                     limit=type==='table'?tablePlaces.length:places.length;
-                }else{
-                    const table=type==='table';
-                    const candidates=refill(polygon,prof,cfg,table,clear);
+                }else if(type==='num'){
+                    const candidates=refill(polygon,prof,cfg,clear);
                     limit=candidates.length;
                     for(const {p,row,col,rotation} of candidates.slice(0,cfg.qty||limit)){
                         const [x,z]=p;
-                        if(table){
-                            const n=cfg.guests||8,index=tablePlaces.length;
-                            const tablePos=[x,height(p),z,0];tablePlaces.push(tablePos);
-                            for(let j=0;j<n;j++){
-                                const a=j*2*Math.PI/n;
-                                places.push([x+Math.sin(a)*1.02,height(p),z+Math.cos(a)*1.02,a+Math.PI]);
-                                rowNumbers.push(index);gridCols.push(j);centres.push(tablePos);
-                            }
-                        }else{
-                            places.push([x,height(p),z,rotation??Math.PI-prof.angle,(cfg.widthCm||44)/44]);
-                            rowNumbers.push(row);gridCols.push(col);
-                        }
+                        places.push([x,height(p),z,rotation??Math.PI-prof.angle,(cfg.widthCm||44)/44]);
+                        rowNumbers.push(row);gridCols.push(col);
                     }
                 }
             }
@@ -188,6 +172,7 @@ export function layoutEntries(layout,state,clear=()=>true,stage=layout.stage){
             }
             const anchor=box(outline);
             entries.push({key,zone,column,name,band:0,kind:type,limit,tabs:tablePlaces.length,
+                arrangeTables:type==='table'&&!same?tablePlanner(cfg,clear,.05+prof.y0):null,
                 count:type==='ga'?cfg.qty||limit:places.length,places,tablePlaces,rowNumbers,gridCols,
                 at:()=>anchor,lim:()=>[0,1],range:()=>[0,1],start:0,end:1,
                 flat:prof.flat,rows:prof.rows,y0:prof.y0,rise:prof.rise,
@@ -287,7 +272,7 @@ export function writeLinked(out,entries,state,layout,xy,inventory){
         const prefix='P'+e.zone.slice(1)+'-'+(e.column+1);
         const rowCode=inventory.section(prefix,e.kind==='table'?'T':'R');
         const keys=e.tablePlaces.map((p,i)=>{
-            const old=originalTables[i],w=old?.layoutWidth||30,d=old?.layoutDepth||30;
+            const old=originalTables[i],w=old?.layoutWidth??e.tableWidth??30,d=old?.layoutDepth??w;
             const t={objectType:'TABLE',shape:'CIRCLE',label:prefix+'T'+(i+1),layoutZ:0,objectHeight:18,
                 layoutWidth:w,layoutDepth:d,guestCapacity:cfg.guests||8,...old,
                 tableKey:old?.tableKey||inventory.table('ht-'+e.key+'-'+(i+1)),
@@ -301,8 +286,9 @@ export function writeLinked(out,entries,state,layout,xy,inventory){
         });
         for(const seat of e.live){
             const old=originalSeats[seat.index],p=seat.p;
-            const width=cfg.resize||!old?Math.round(((cfg.widthCm||44)-20)/3):old.layoutWidth;
-            const h=old&&!cfg.resize?old.layoutHeight:width;
+            const resize=cfg.resize&&e.kind==='num';
+            const width=old&&!resize?old.layoutWidth:e.kind==='table'?8:Math.round(((cfg.widthCm||44)-20)/3);
+            const h=old&&!resize?old.layoutHeight:width;
             const rowLabel=old?.rowLabel||rowCode(seat.row);
             const number=old?.seatNumber||seat.grid+1;
             const label=seat.label||old?.label||rowLabel+'-'+number;

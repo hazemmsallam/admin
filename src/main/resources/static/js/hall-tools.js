@@ -1,9 +1,10 @@
 import {bounds,emptyEdits,identity,project,validateEdits,wrap} from './hall-precision.js';
+import {hallGuides,paintGuides,sectionFrames,snapRadius} from './hall-alignment.js';
 
 const slotId = e => e.spec?'S'+Number(e.zone.slice(1)).toString(36).toUpperCase()+'-'+(e.column+1):e.zone[0].toUpperCase()+e.band.toString(36).toUpperCase()+e.column.toString(36).toUpperCase();
 const limit=(n,a,b)=>Math.min(b,Math.max(a,n));
 const rounded=n=>Math.round(n*100)/100;
-export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,onApply,mode}){
+export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,onApply,mode,guidesOn=true}){
     const dialog=document.createElement('dialog');
     dialog.id='fineHall';
     dialog.dir='rtl';
@@ -34,7 +35,8 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
     document.body.append(dialog);
     const $=id=>dialog.querySelector('#'+id),svg=dialog.querySelector('svg');
     const edits=structuredClone(state.precision||emptyEdits());
-    let scope=mode, key=focusKey||entries[0].key, seat, drag, zoom=false, data, e, view;
+    const room=bounds(line);
+    let scope=mode, key=focusKey||entries[0].key, seat, drag, zoom=false, data, e, view, guides;
     function options(select,items,value){
         select.replaceChildren(...items.map(([id,name])=>new Option(name,id)));
         select.value=value;
@@ -56,6 +58,7 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
         for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
         if(text!=null)node.textContent=text;
         svg.append(node);
+        return node;
     };
     function draw(refit=false,reset=false){
         data=project(entries,edits); e=data.find(a=>a.key===key);
@@ -79,7 +82,8 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
         $('fineNum').hidden=!canEdit;$('fineShape').hidden=!shape();$('fineRemove').hidden=shape();
         $('fineRemove').textContent=seat?.removed?'استعادة المحدّد':'إزالة المحدّد';
         $('fineHint').textContent=shape()?'اسحب الدوائر البنفسجية لتعديل الزوايا، أو اسحب المساحة لنقلها. ض و ث للدوران.':'حدّد كرسيًا واسحب لتحريك التحديد. الأسهم للتحريك ٥ سم. الدوائر المفرّغة مقاعد محذوفة.';
-        $('fineSummary').textContent=e.name+' · '+e.count+(e.kind==='ga'?' دخول عام':' مقعد')+(shape()?'':' · محدّد '+selected.size);
+        $('fineSummary').textContent=e.name+' · '+e.count+(e.kind==='ga'?' دخول عام':' مقعد')
+            +(e.kind==='table'?' · '+e.tabs+' طاولة'+(e.arrangeTables?' من '+e.limit:''):'')+(shape()?'':' · محدّد '+selected.size);
         const t=current();
         for(const f of ['dx','dz','turn','sx','sz','taper'])$(f).value=rounded((t[f]??0)*(f==='sx'||f==='sz'?100:1));
         if(refit||!view){
@@ -89,12 +93,19 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
         }
         svg.replaceChildren();
         const polygon=(p,fill,stroke,k)=>nodes('polygon',{points:p.map(pair=>pair.join(',')).join(' '),fill,stroke,'stroke-width':.055,...(k?{'data-key':k}:{})});
-        polygon(line,'#fff','#b4bbcd');
+        const outline=polygon(line,'#fff','#b4bbcd');
         if(stagePoints.length)polygon(stagePoints,'#30364c','#30364c');
         for(const a of data){
             const active=scope==='surface'?e.zone===a.zone:key===a.key;
             polygon(a.polygon,active?'#eae6ff':a.kind==='void'?'#fafafa':'#f1f3f8',active?'#6850d7':'#ccd4df',a.key);
-            for(const [x,,z] of a.tablePlaces)nodes('circle',{cx:x,cy:z,r:.62,fill:'#4b8580','data-key':a.key});
+            a.tablePlaces.forEach(([x,,z,angle],i)=>{
+                const old=a.linked?.originalTables[i];
+                const w=(old?.layoutWidth??a.tableWidth)/24,d=(old?.layoutDepth??a.tableWidth)/24;
+                const style={fill:'#4b8580','data-key':a.key};
+                if(old&&old.shape!=='CIRCLE')nodes('rect',{x:x-w/2,y:z-d/2,width:w,height:d,
+                    transform:'rotate('+(-angle*180/Math.PI)+' '+x+' '+z+')',...style});
+                else nodes('circle',{cx:x,cy:z,r:w/2,...style});
+            });
             for(const s of a.all){
                 const [x,,z,r]=s.p,chosen=selected.has(s.id),color=chosen?'#d74916':active?'#5142bc':'#8692a7';
                 const attr={'data-key':a.key,'data-seat':s.id};
@@ -106,6 +117,13 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
             }
         }
         if(shape()){
+            if(guidesOn){
+                guides=sectionFrames(data,e,scope==='surface',stagePoints);
+                nodes('clipPath',{id:'fineRoomClip'}).append(outline.cloneNode(false));
+                const layer=nodes('g',{'pointer-events':'none','aria-hidden':'true','class':'fine-guides',opacity:'.8','clip-path':'url(#fineRoomClip)'});
+                paintGuides(layer,hallGuides(room,guides.active,guides.peers).lines);
+                $('fineHint').textContent+=' الأخضر للمحاذاة. اضغط Alt للتحريك الحر.';
+            }
             const corners=scope==='surface'?e.surface.handles:e.handles;
             const r=Math.max(.14,Math.max(view.w,view.h)*.013);
             nodes('polygon',{points:corners.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#6345ed','stroke-width':r*.14,'stroke-dasharray':r*.55,'pointer-events':'none'});
@@ -154,7 +172,13 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
         key=k;seat=data.find(a=>a.key===key).all.find(s=>s.id===id);
         draw(false,changed);
         if(!shape()&&!id)return;
-        drag={p:point(ev),corner:ev.target.dataset.corner};svg.setPointerCapture(ev.pointerId);
+        drag={p:point(ev),corner:ev.target.dataset.corner};
+        if(guidesOn&&shape()&&drag.corner==null){
+            const r=snapRadius(svg.getScreenCTM().a);
+            drag.guides=guides;drag.tolerance={x:r,z:r};
+            drag.start={dx:current().dx,dz:current().dz};
+        }
+        svg.setPointerCapture(ev.pointerId);
     };
     svg.onpointermove=ev=>{
         if(!drag)return;
@@ -165,10 +189,18 @@ export function fineTune({entries,focusKey,state,line,stagePoints,names,clear,on
             const offset=(t.corners??=Array.from({length:4},()=>({x:0,z:0})))[drag.corner];
             offset.x=rounded(limit(offset.x+dx*Math.cos(a)+dz*Math.sin(a),-100,100));
             offset.z=rounded(limit(offset.z-dx*Math.sin(a)+dz*Math.cos(a),-100,100));
+        }else if(drag.guides){
+            // Always use the pointer-down position so snapping never accumulates.
+            const {active,peers}=drag.guides;
+            const moving={...active,x:active.x+dx,z:active.z+dz};
+            const snap=hallGuides(room,moving,peers,ev.altKey?{}:drag.tolerance);
+            delta('dx',drag.start.dx+dx+snap.dx-current().dx);
+            delta('dz',drag.start.dz+dz+snap.dz-current().dz);
         }else{
             delta('dx',dx);delta('dz',dz);
         }
-        drag.p=p;draw();
+        if(!drag.guides)drag.p=p;
+        draw();
     };
     svg.onlostpointercapture=svg.onpointerup=svg.onpointercancel=()=>{drag=null};
     dialog.onkeydown=ev=>{

@@ -54,6 +54,9 @@ nav button i svg{width:21px;height:21px}aside{padding:18px}
 .hb-r{gap:7px;margin-bottom:18px}.hb-r button{flex:1;padding:6px 9px}.hb-g{gap:12px;padding:16px 0 0;border-top:1px solid var(--b);margin-top:18px}.hb-g input{margin:8px 0;height:5px;direction:ltr}.hb-g label{font-weight:600;color:#414966}.hb-g b{color:var(--a);background:#f2f0ff;border-radius:5px;padding:1px 7px}
 #work{position:relative;overflow:hidden;background:radial-gradient(#dce1f1 0.8px,transparent 1px) 50% 50% / 18px 18px,#f6f8fd;display:flex;flex-direction:column}
 #hbBox{flex:1;min-height:0;margin:0}#hbView{height:100%;outline:none}
+#hbGuides{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.78}
+#hbGuides:empty{display:none}
+#hbGuides.moving{opacity:1}
 .hb .hb-h,.hb .hb-h:hover{width:15px;height:15px;margin:-7.5px;box-shadow:0 1px 4px #273b9033}
 .hb .hb-h.mid,.hb .hb-h.mid:hover{width:11px;height:11px;margin:-5.5px}
 .hb-m{box-shadow:var(--sh);font-size:11px;padding:2px 6px;color:#3f4663}

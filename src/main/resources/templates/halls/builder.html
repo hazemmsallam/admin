@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title th:text="${hall.name() + ' · ' + hall.layoutName() + ' | Hall Builder 3D'}"></title>
-    <link rel="stylesheet" th:href="@{/css/hall-studio.css}"/>
+    <link rel="stylesheet" th:href="@{/css/hall-studio.css(v=2)}"/>
 </head>
 <body th:data-layout="${layoutJson}" th:data-save="@{/halls/{id}/seats(id=${hall.id()})}"
       th:data-csrf="${_csrf.token}" th:data-csrf-header="${_csrf.headerName}">
@@ -12,7 +12,7 @@
 <dialog id="errorBox"><h2>تعذّر حفظ التصميم</h2><p id="saveError"></p><form method="dialog"><button>عودة للتعديل</button></form></dialog>
 <div class="hb" id="hb">
   <div class="hb-v" id="hbBox"><canvas id="hbView" role="img" aria-label="مجسّم القاعة"></canvas>
-    </div>
+  </div>
   <p class="hb-t" id="hbTotal" aria-live="polite" aria-atomic="true"></p>
   <p class="hb-n" id="hbNote"></p>
   <div class="hb-r" role="group" aria-label="خطوات البناء"><button data-tab="room">شكل القاعة</button><button data-tab="stage">المسرح</button><button data-tab="things">العناصر</button><button data-tab="seats">الكراسي</button><button data-tab="look">الديكور</button></div>
@@ -45,5 +45,5 @@
 </div>
 
 <script th:src="@{/js/layout-save.js(v=1)}"></script>
-<script type="module" th:src="@{/js/hall-studio.js(v=4)}"></script>
+<script type="module" th:src="@{/js/hall-studio.js(v=5)}"></script>
 </body></html>
