@@ -1,14 +1,15 @@
 import {planRoomBands} from './hall-room-plan.js';
 import {compactTables,tableDefaults,tablePlanner,tableSize} from './hall-table-layout.js';
-import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js?v=2';
-import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,requestSurfaceDeletion,surfaceSavePayload,isDynamic,surfaceError} from './hall-surfaces.js?v=2';
+import {surfaceStructure,readLayout,layoutEntries,savedGeometry,anchorProps} from './hall-shared.js?v=4';
+import {mountError,surfaceBands,surfaceControls,surfaceTypes,placeSurface,nextSurface,requestSurfaceDeletion,surfaceSavePayload,isDynamic,surfaceError} from './hall-surfaces.js?v=4';
 
 import * as T from '../vendor/three/three.module.min.js';
 import {bounds,prepare,project,emptyEdits,validateEdits,inside as within,nearEdge} from './hall-precision.js';
 import {fineTune} from './hall-tools.js?v=2';
 import {aroundLabel,hallGuides,paintGuides,sectionFrames,snapRadius} from './hall-alignment.js';
 import {materialTiles} from './hall-tiles.js';
-import {hallPayload,stageBoundary} from './hall-builder-layout.js';
+import {hallPayload,stageBoundary} from './hall-builder-layout.js?v=3';
+import {finishControls} from './hall-finishes.js';
 const $=id=>document.getElementById(id),root=$('hb'),all=q=>[...root.querySelectorAll(q)],F=n=>Math.round(n).toLocaleString('en'),PI=Math.PI,Q=PI/2,{sin,cos,abs,min,max,hypot,atan2,floor}=Math;
 const ROW=.95,SEAT=.55,GAP=1.4,K=Math.SQRT2-1,clamp=(v,a,b)=>min(b,max(a,v)),half=v=>Math.round(v*2)/2;
 const kinds={num:['كراسي مرقّمة',0x378add],table:['طاولات',0x1d9e75],ga:['وقوف',0xef9f27],off:['بدون',0x999999]};
@@ -28,6 +29,7 @@ shapes.round=shapes.oval;
 import {builderEdges,inferBuilderArc} from '../viewer/v1/seating-tiers.js';
 import {hallEntry} from '../viewer/v1/stage-guide.js';
 import {looks, hallProps} from '../viewer/v1/plugins/custom-hall-v1.js';
+import {finishRoom,addSpots} from '../viewer/v1/plugins/finishes-v1.js';
 const S={tab:'room',shape:'cut',w:30,l:38,h:7,rows:'line',cols:4,per:6,rear:true,side:false,balc:false,kind:'table',look:'classic',base:{},
   kindOf:{'floor-0-0':'num','floor-0-3':'num','floor-0-1':'table','floor-0-2':'table','floor-2-0':'ga','floor-2-1':'ga','floor-2-2':'ga','floor-2-3':'ga'},
   stage:{form:'walk',w:13,u:0,v:-1},
@@ -169,6 +171,50 @@ function floorOf(k){
 const sign=(()=>{const c=document.createElement('canvas');c.width=512;c.height=224;const g=c.getContext('2d');g.fillStyle='#2f2a4d';g.fillRect(0,0,512,224);g.fillStyle='#534ab7';for(let i=0;i<9;i++){g.globalAlpha=.25;g.beginPath();g.moveTo(256,-40);g.lineTo(i*70-60,224);g.lineTo(i*70-20,224);g.fill();}g.globalAlpha=1;g.fillStyle='#fff';g.font='500 84px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('المسرح',256,112);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return new T.MeshBasicMaterial({map:t});})();
 
 let world=new T.Group(),blocks=[],walls=[],lamps=null,grips=[],tall=7,eye=null;scene.add(world);
+let finishedRoom;
+function furnish(entries){
+  const seats=[],tables=[],assets=new Set(),group=new T.Group();
+  const own=(map,key,otherwise)=>key!=null&&Object.hasOwn(map??{},key)?map[key]:otherwise;
+  for(const e of entries){
+    if(e.kind!=='table'&&e.kind!=='num')continue;
+    const finish=S.finishes.sections?.[e.key]??S.finishes.base;
+    const linked=e.linked?.same?e.linked:null;
+    const local=e.tablePlaces.map(([x,y,z,angle],i)=>{
+      const saved=linked?.originalTables[i],w=(saved?.layoutWidth??e.tableWidth??30)/24;
+      return {x,y:y+(saved?.layoutZ||0)/24,z,angle,w,d:saved?saved.layoutDepth/24:w,
+        h:(saved?.objectHeight||18)/24,round:!saved||saved.shape==='CIRCLE',
+        finish:own(S.finishes.tables,saved?.tableKey,finish),guests:[]};
+    });
+    tables.push(...local);
+    const indices=new Map(linked?.originalTables.map((t,i)=>[t.tableKey,i]));
+    e.places.forEach(([x,y,z,a,size=1],i)=>{
+      const saved=linked?.originalSeats[e.live[i].index];
+      const index=linked?indices.get(saved?.tableKey):e.rowNumbers[i];
+      const table=local[index];
+      const angle=table?atan2(x-table.x,z-table.z):a-PI;
+      const seat={x,y,z,angle,width:.44*size,shape:e.kind==='table'?'round':S.info[e.key]?.chairShape||'round',
+        finish:own(S.finishes.seats,saved?.label,finish)};
+      seats.push(seat);table?.guests.push(seat);
+    });
+  }
+  const detail=finishRoom({THREE:T,root:group,scale:1,seats,tables,
+    keep:item=>{assets.add(item);return item},request:draw});
+  // Changing a beam does not require rebuilding the walls or any furniture.
+  const rig=new T.Group();
+  group.add(rig);
+  function clearRig(){
+    for(const item of rig.children)if(item.isSpotLight)item.dispose();
+    rig.clear();
+  }
+  function relight(){
+    clearRig();
+    addSpots(T,rig,S.finishes.lights,1,item=>item);
+    gl.shadowMap.needsUpdate=true;
+  }
+  relight();
+  world.add(group);
+  return {detail,relight,dispose(){world.remove(group);clearRig();for(const item of assets)item.dispose()}};
+}
 const put=(m,cast=1,get=1)=>{m.castShadow=!!cast;m.receiveShadow=!!get;return m;};
 function part(g,geo,mat,w,h,d,x,y,z,ry=0){const m=put(new T.Mesh(geo,mat));m.scale.set(w,h,d);m.position.set(x,y,z);m.rotation.y=ry;g.add(m);return m;}
 const boxIn=(g,w,h,d,x,y,z,c,lit)=>part(g,cube,lit?glow(c):M(c),w,h,d,x,y,z),rod=(g,r,h,x,y,z,c)=>part(g,tube,M(c),r,h,r,x,y,z);
@@ -278,6 +324,14 @@ for (const b of all('[data-look]')){const x=looks[b.dataset.look],css=c=>'#'+c.t
 Object.assign(S,{floor:true,manual:true,surfaces:{},lastSurface:0,info:{},locks:{},textures:{},precision:emptyEdits()});
 surfaceControls(panel('layers'));
 $('sectionForm').insertAdjacentHTML('afterbegin','<button id="fineSection" class="wide fine-main">تحريك القسم وتعديل المقاعد والترقيم</button>');
+looksPanel.insertAdjacentHTML('beforebegin','<h3>طابع القاعة</h3>');
+const finishes=finishControls({panel:panel('look'),canvas,state:S,refresh:()=>refresh(),draw,tip,
+  lightChange(){finishedRoom?.relight();if(!movingSlider)commit();draw()},
+  room:()=>{
+    const [u,v]=heart();
+    return {center:[u*S.w/2,v*S.l/2],height:tall,stage:stage.form==='none'?null:stage,
+      within:(x,z)=>{const p=wallAt(x,z);return p.inside||p.d<.01}};
+  }});
 const tiles=materialTiles(T,panel('look'),S,()=>refresh(),()=>draw(),tip);
 for(let j=0;j<4;j++){S.kindOf['floor-1-'+j]='num';S.kindOf['rear-0-'+j]='num'}
 let panX=0,panZ=0;
@@ -315,12 +369,13 @@ const info=k=>S.info[k]??={};
 function selectEntry(key){focusKey=key;S.tab='seats';sel=null;$('inspector').parentElement.scrollTop=0;refresh()}
 function updatePanel(sum,numbered){
  tiles.sync();
+ finishes.sync(entries);
  $('fineSurface').disabled=!entries.length;
  const active=activeSurfaces();
  const data=[['fit',F(areaOf(line)),'م²'],['layers',active.length,'سطوح'],['demo',entries.filter(e=>e.kind!=='void').length,'أقسام'],['seats',F(numbered),'مقعد'],['table',F(sum.tables),'طاولات'],['ga',F(sum.ga),'دخول عام']];
  $('stats').innerHTML=data.map(([k,num,title])=>'<span><i>'+icon(k)+'</i><b>'+num+'</b>'+title+'</span>').join('');
  $('heading').textContent=({room:'تصميم القاعة',layers:'السطوح والتوزيع',seats:'تعديل الأقسام',things:'عناصر القاعة',stage:'تصميم المسرح',look:'الخامات والديكور'})[S.tab];
- $('tag').textContent=({room:F(areaOf(line))+' م²',layers:active.length+' سطوح',seats:entries.filter(e=>e.kind!=='void').length+' أقسام',things:S.items.length+' عنصر',stage:stage.form==='none'?'بدون مسرح':F(stage.w)+' م',look:'٤ أنماط'})[S.tab];
+ $('tag').textContent=({room:F(areaOf(line))+' م²',layers:active.length+' سطوح',seats:entries.filter(e=>e.kind!=='void').length+' أقسام',things:S.items.length+' عنصر',stage:stage.form==='none'?'بدون مسرح':F(stage.w)+' م',look:S.finishes?'مخصّص':'٤ أنماط'})[S.tab];
  for(const b of all('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===mode);
  $('actions').hidden=$('zoom').hidden=$('legend').hidden=!!inside;
  const missing=active.filter(k=>!entries.some(e=>e.zone===k));
@@ -459,6 +514,7 @@ function build(){
     }
     return p;
   });
+  finishedRoom?.dispose();finishedRoom=null;
   world.traverse(o=>{if(o.geometry&&!o.geometry.keep)o.geometry.dispose();if(o.isInstancedMesh&&o.dispose)o.dispose();});scene.remove(world);world=new T.Group();scene.add(world);blocks=[];walls=[];grips=[];eye=null;
   const sum={blocks:0,num:0,table:0,tables:0,ga:0},seat={num:[],tables:[],ga:[]};
   const {bands:list, ringed, arcRadius, height} = planRoomBands(line, stage, S, ROW, GAP);
@@ -570,7 +626,7 @@ function build(){
       if(!['off','void'].includes(e.kind)){
           sum.blocks++;sum[e.kind]+=e.count;sum.tables+=e.tabs;
       }
-      if(e.places.length){
+      if(e.places.length&&(!S.finishes||e.kind==='ga')){
           const cfg=S.info[e.key],color=cfg?.color||kinds[e.kind][1];
           const model=e.kind==='ga'?'ga':e.kind==='table'?'square':cfg?.chairShape||'round';
           const key=model+':'+color;
@@ -578,7 +634,7 @@ function build(){
           const group=groups.get(key);
           for(const p of e.places)if(e.kind!=='ga'||clear(p[0],p[2],.22))group.places.push(p);
       }
-      e.tablePlaces.forEach((p,i)=>{
+      if(!S.finishes)e.tablePlaces.forEach((p,i)=>{
           const saved=e.linked?.originalTables[i];
           if(!saved){seat.tables.push([...p,e.tableWidth/24]);return}
           const [x,y,z,a]=p,h=saved.objectHeight/24;
@@ -609,6 +665,7 @@ function build(){
   }
   for(const {model,color,places} of groups.values())many(model==='ga'?person:chairModels[model],M(color),places);
   many(tableTop,M(0xf4efe4),seat.tables);
+  if(S.finishes)finishedRoom=furnish(entries);
 
   const flatShape=q=>new T.ShapeGeometry(new T.Shape(line.map(p=>new T.Vector2(p.x,q*p.z)))),ground=put(new T.Mesh(flatShape(-1),tiles.floor()||floorOf(S.look)),0);ground.rotation.x=-Q;world.add(ground);
   const roof=new T.Mesh(flatShape(1),M(look.roof));roof.rotation.x=Q;roof.position.y=tall;roof.material.emissive.copy(tint(look.roof)).multiplyScalar(.35);world.add(roof);
@@ -701,7 +758,7 @@ function marks(bb){
 let spin=.72,tilt=.7,zoom=1,queued=false,view=null,yaw=0,pitch=0;const v3=new T.Vector3(),still=document.documentElement.hasAttribute('data-reduce-motion')||matchMedia('(prefers-reduced-motion: reduce)').matches;
 function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;
   const w=canvas.parentElement.clientWidth||640,h=canvas.parentElement.clientHeight||430;gl.setSize(w,h,false);
-  cam=mode==='plan'?planCam:orbitCam;cam.aspect=w/h;if(inside)planLabels(w,h);
+  cam=mode==='plan'?planCam:orbitCam;cam.aspect=w/h;if(inside){planLabels(w,h);finishes.guide(null)}
   if(mode==='plan'){
     const b=box2(),cx=(b.x0+b.x1)/2+panX,cz=(b.z0+b.z1)/2+panZ;
     const size=max((b.x1-b.x0)/cam.aspect,b.z1-b.z0)*zoom*(S.tab==='room'?.63:.58);
@@ -709,7 +766,7 @@ function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=f
     cam.up.set(0,0,-1);cam.position.set(cx,100,cz);cam.lookAt(cx,0,cz);cam.updateProjectionMatrix();cam.updateMatrixWorld();
     for(const q of walls)q.high.visible=false;lamps.visible=false;
   }else{
-  if(inside){cam.fov=56;cam.near=.1;cam.position.set(inside.x,inside.y,inside.z);cam.lookAt(inside.x+sin(yaw)*cos(pitch),inside.y+sin(pitch),inside.z+cos(yaw)*cos(pitch));cam.updateProjectionMatrix();for(const q of walls)q.high.visible=true;lamps.visible=true;gl.render(scene,cam);return;}
+  if(inside){cam.fov=56;cam.near=.1;cam.position.set(inside.x,inside.y,inside.z);cam.lookAt(inside.x+sin(yaw)*cos(pitch),inside.y+sin(pitch),inside.z+cos(yaw)*cos(pitch));cam.updateProjectionMatrix();for(const q of walls)q.high.visible=true;lamps.visible=true;finishedRoom?.detail(cam,0);gl.render(scene,cam);return;}
   cam.fov=32;cam.near=1;cam.updateProjectionMatrix();lamps.visible=false;
   const bb=box2(),aim={x:(bb.x0+bb.x1)/2,z:(bb.z0+bb.z1)/2},look=(o,far)=>{cam.position.set(o.x+sin(spin)*cos(tilt)*far,sin(tilt)*far,o.z+cos(spin)*cos(tilt)*far);cam.lookAt(o.x,tall*.22,o.z);cam.updateMatrixWorld();};
   if(!held||!view){
@@ -721,7 +778,12 @@ function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=f
   look(view,view.far*zoom);
   for(const q of walls)q.high.visible=q.nx*(cam.position.x-q.x)+q.nz*(cam.position.z-q.z)<0;
   }
+  finishedRoom?.detail(cam,mode==='plan'?(cam.top-cam.bottom)/h:2*Math.tan(cam.fov*PI/360)/h);
   gl.render(scene,cam);
+  finishes.guide((x,y,z)=>{
+    v3.set(x,y,z).project(cam);
+    return [(v3.x+1)*w/2,(1-v3.y)*h/2];
+  });
   if(guideLines.length){
     const layer=$('hbGuides');
     layer.classList.toggle('moving',held||movingSlider);
@@ -741,6 +803,13 @@ let waiting=false;const soon=()=>{if(waiting)return;waiting=true;requestAnimatio
 const ray=new T.Raycaster(),xy=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),0);
 function aimAt(e){const r=canvas.getBoundingClientRect();xy.set((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2);ray.setFromCamera(xy,cam);}
 const floorAt=e=>{aimAt(e);const p=new T.Vector3();return ray.ray.intersectPlane(plane,p)?p:null;};
+function lightPoint(e,target){
+  if(!target)return floorAt(e);
+  aimAt(e);
+  const visible=[];
+  world.traverseVisible(o=>{if(o.isMesh)visible.push(o)});
+  return ray.intersectObjects(visible,false).find(hit=>hit.point.y<tall-.01)?.point;
+}
 function moveDot(i,x,z){
   const k=i>>1,next=ring.map(p=>({...p}));
   if(i%2){const p=ring[k],q=ring[(k+1)%ring.length],m=midOf(k),s=(x-(p.x+q.x)/2)*m.nx+(z-(p.z+q.z)/2)*m.nz;next[k].b=abs(s)<.45?0:clamp(2*s/m.l,-.8,1);}
@@ -840,6 +909,7 @@ canvas.addEventListener('pointermove',e=>{
   }else{spin=down.spin-x*.008;tilt=clamp(down.tilt+y*.006,.2,1.5);draw();}
 });
 canvas.addEventListener('pointerup',e=>{const d=down;down=null;held=false;if(!d)return;if(d.grip!==undefined)return soon();if(d.moved){paint();return;}
+  if(S.tab==='look'&&finishes.place(e,lightPoint))return;
   if(S.tab==='things'&&sel!==null){sel=null;return soon();}
   if(!['layers','seats'].includes(S.tab)||inside)return;const m=find(e);if(!m)return;
   if(S.tab==='layers')chooseSurface(entries.find(a=>a.key===m.userData.key).zone);else selectEntry(m.userData.key);});
@@ -1178,7 +1248,7 @@ function action(b){
     }
     delete o.qty;
  });break;
- case 'removeSlot':edit((o,e)=>{clearSeats(e.key);delete S.precision.shapes[e.key];S.kindOf[e.key]='void';delete S.info[e.key]});break;
+ case 'removeSlot':edit((o,e)=>{clearSeats(e.key);delete S.precision.shapes[e.key];S.kindOf[e.key]='void';delete S.info[e.key];delete S.finishes?.sections[e.key]});break;
  case 'save':saveDesign();break;
  case 'export':{
     try{
@@ -1190,7 +1260,7 @@ function action(b){
  }
  }
 }
-root.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;action(b);
+root.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.disabled||b.closest('.hall-finishes'))return;action(b);
  if(!b.matches('[data-tab],[data-shape],[data-stage],[data-put],[data-add],[data-do],[data-rows],[data-look],[data-dot],[data-cam="in"],[data-cam="out"]'))ev.stopImmediatePropagation();
 },true);
 document.addEventListener('keydown',ev=>{if(ev.target.closest('#fineHall')||ev.target.matches('input,select')||!ev.ctrlKey&&!ev.metaKey)return;

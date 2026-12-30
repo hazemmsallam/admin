@@ -2,6 +2,7 @@
 // Convert pixels to metres for the scene only. Keep identities, axes and table membership.
 import {bounds,emptyEdits,inside,nearEdge,wrap} from './hall-precision.js';
 import {savedTableSettings,tablePlanner} from './hall-table-layout.js';
+import {readFinishes} from './hall-finishes.js';
 const unit=24, rad=Math.PI/180;
 const centre=(o,depth)=>[o.layoutX+o.layoutWidth/2,o.layoutY+depth/2];
 const box=p=>{const {x,z,w,h}=bounds(p);return [x+w/2,z+h/2]};
@@ -56,6 +57,7 @@ export function readLayout(hall,inferArc){
     if(placed.size!==hall.sections.length||usedSeats.size!==hall.seats.length||usedTables.size!==tables.length){
         throw Error('يوجد محتوى غير مرتبط بسطح وقسم. راجع الربط في محرّر V2 قبل فتح البلدر.');
     }
+    if(design?.scene.finishes)state.finishes=readFinishes(design.scene.finishes,point,blocks);
     return {origin,point,state,ring,blocks,stage:poly(hall.stagePoints||[]),
         other:hall.layoutObjects.filter(t=>!t.tableKey)};
 }

@@ -75,7 +75,7 @@ export function nextSurface(state,active){
 export function forgetSurface(state,key){
     const belongs=k=>k.startsWith(key+'-');
     const changes=state.precision;
-    for(const group of [state.kindOf,state.info,state.locks,changes.shapes,changes.chairs,changes.numbers]){
+    for(const group of [state.kindOf,state.info,state.locks,state.finishes?.sections,changes.shapes,changes.chairs,changes.numbers]){
         for(const k in group)if(belongs(k)||k===key)delete group[k];
     }
     delete state.surfaces[key];

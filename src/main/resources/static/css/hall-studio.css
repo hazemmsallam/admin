@@ -126,6 +126,22 @@ select{width:100%;margin-bottom:12px}input[type=text]{width:67%}input[type=numbe
 .hallTile label{cursor:pointer;text-align:center;padding:8px;border-radius:8px;background:#edeaff;color:#4433a8}
 .hallTile label:focus-within{outline:2px solid #5641db}
 .hallTile input{width:1px;height:1px;clip-path:inset(50%);position:absolute}
+.hall-finishes{border-bottom:1px solid var(--b);padding-bottom:10px;margin-bottom:18px}
+.hall-finishes .hb-r{margin:10px 0}
+.hall-finishes [data-options]{font-size:13px}
+.hall-finishes .setting{padding:7px 0}
+.hall-finishes label select{margin:5px 0 8px}
+.hall-finishes [data-inherit]{margin:0 0 8px}
+.finish-pair{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px}
+.finish-pair select{margin:0}
+.finish-pair input{width:100%;height:36px;padding:2px 4px;background:white;border:1px solid var(--b);border-radius:8px}
+.finish-palette{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;margin:5px 0 8px}
+.hb .finish-palette button{border-radius:100%;padding:4px;min-width:0;min-height:0;aspect-ratio:1;max-width:40px;border-color:transparent}
+.finish-palette i{width:100%;aspect-ratio:1;border-radius:100%;box-shadow:inset 0 0 0 1px #0001}
+.finish-position{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.finish-position input[type=number]{width:100%;margin:4px 0 8px;padding:7px 4px;border:1px solid var(--b);border-radius:7px}
+.finish-guide{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#hbView.finish-pick{cursor:crosshair!important}
 #hb .fine-main{margin-block:8px}
 
 

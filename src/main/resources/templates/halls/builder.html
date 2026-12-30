@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title th:text="${hall.name() + ' · ' + hall.layoutName() + ' | Hall Builder 3D'}"></title>
-    <link rel="stylesheet" th:href="@{/css/hall-studio.css(v=2)}"/>
+    <link rel="stylesheet" th:href="@{/css/hall-studio.css(v=3)}"/>
 </head>
 <body th:data-layout="${layoutJson}" th:data-save="@{/halls/{id}/seats(id=${hall.id()})}"
       th:data-csrf="${_csrf.token}" th:data-csrf-header="${_csrf.headerName}">
@@ -45,5 +45,5 @@
 </div>
 
 <script th:src="@{/js/layout-save.js(v=1)}"></script>
-<script type="module" th:src="@{/js/hall-studio.js(v=5)}"></script>
+<script type="module" th:src="@{/js/hall-studio.js(v=6)}"></script>
 </body></html>

@@ -7,7 +7,7 @@ import {prepare,project,validateEdits,identity} from '../../main/resources/stati
 
 const u=[[-6,-4],[6,-4],[6,6],[1,6],[1,0],[-1,0],[-1,6],[-6,6]];
 const rect=[[-6,-4],[6,-4],[6,6],[-6,6]];
-function build(kind,zone='rear',r=0,shape=u,hall={}){
+function build(kind,zone='rear',r=0,shape=u,hall={},finishes){
     const entry={kind,key:'a',name:'Wing',zone,band:0,column:0,range:()=>[-5,5],lim:()=>[-5,5],
         start:1,end:5,at:(x,d)=>[x,d],rows:4,y0:1,rise:.3,places:[],tablePlaces:[],rowNumbers:[],count:0};
     if(kind==='num'){
@@ -21,7 +21,7 @@ function build(kind,zone='rear',r=0,shape=u,hall={}){
         entry.count=4;
     }
     const line=shape.map(([x,z])=>({x,z,b:0}));
-    return hallPayload({hall,state:{rows:'line',info:{a:{guests:2,color:'#abcdef',chairShape:'square'}}},
+    return hallPayload({hall,state:{rows:'line',finishes,info:{a:{guests:2,color:'#abcdef',chairShape:'square'}}},
         line,ring:line,stage:{r,form:'none'},entries:[entry],names:{[zone]:'Stand'},spots:[],height:7,colors:{}});
 }
 function reopen(data){
@@ -38,6 +38,66 @@ function edit(hall,update){
     return hallPayload({hall,state,layout,line:layout.ring,ring:layout.ring,stage:state.stage,
         entries:project(entries,state.precision),names:{},spots:[],height:7,colors:{}});
 }
+const base={chair:'weave',frame:'black',upholstery:'#94203d',table:'damask',cloth:'#e8c999',
+    candles:true,settings:false,flowers:true};
+test('finish settings follow renamed and split sections without changing inventory or original geometry',()=>{
+    const material={...base,chair:'leather',upholstery:'#243566'};
+    const light={x:2.25,y:-1.5,z:6.9,tx:-3,ty:2.75,tz:.76,power:76,angle:31,temp:3600};
+    const original=build('table');
+    const hall=build('table','rear',0,u,{}, {base,sections:{a:material},lights:[light]});
+    assert.equal(original.hallDesign.scene.finishes,undefined);
+    const {finishes,...scene}=hall.hallDesign.scene;
+    assert.deepEqual({...hall,hallDesign:{...hall.hallDesign,scene}},original);
+    assert.equal(hall.sections.length,2);
+    assert.deepEqual(finishes.sections,Object.fromEntries(hall.sections.map(s=>[s.name,material])));
+    assert.deepEqual(finishes.lights,[{...light,x:246,y:108,tx:120,ty:210}]);
+    const updated=edit(hall,state=>{
+        assert.deepEqual(state.finishes.lights,[light]);
+        assert.deepEqual(state.finishes.sections,{'p1-0-0':material,'p2-0-0':material});
+        state.info['p1-0-0'].name='Garden';
+        state.finishes.sections['p1-0-0'].chair='velvet';
+        delete state.finishes.sections['p2-0-0'];
+    });
+    const revised=updated.hallDesign.scene.finishes;
+    assert.deepEqual(revised.sections,{Garden:{...base,chair:'velvet',upholstery:'#243566'}});
+    assert.deepEqual(revised.lights,finishes.lights);
+    assert.equal(finishes.sections.Wing.chair,'leather');
+    assert.deepEqual(reopen(updated).state.finishes.lights,[light]);
+    assert.equal(edit(updated,s=>{delete s.finishes}).hallDesign.scene.finishes,undefined);
+});
+test('saved chair overrides follow renumbering and disappear on deletion or redistribution',()=>{
+    const hall=build('num','rear',0,rect,{}, {base,sections:{},lights:[]});
+    const seat={...base,upholstery:'#221133'};
+    hall.seats[0].label='__proto__';
+    const saved=edit(hall,state=>{
+        state.finishes.seats={['__proto__']:seat,stale:seat};
+    });
+    assert.deepEqual(saved.hallDesign.scene.finishes.seats,{['__proto__']:seat});
+    const numbered=edit(saved,state=>{
+        assert.deepEqual(state.finishes.seats,{['__proto__']:seat});
+        state.precision.numbers['p1-0-0']={prefix:'NEW',first:11};
+    });
+    assert.equal(numbered.seats[0].label,'NEW-11');
+    assert.deepEqual(numbered.hallDesign.scene.finishes.seats,{'NEW-11':seat});
+    const deleted=edit(numbered,state=>{state.precision.chairs['p1-0-0:0:0']={removed:true}});
+    assert.equal(deleted.seats.length,1);
+    assert.equal(deleted.hallDesign.scene.finishes.seats,undefined);
+    const refilled=edit(numbered,state=>{state.info['p1-0-0'].redistribute=true});
+    assert.equal(refilled.hallDesign.scene.finishes.seats,undefined);
+});
+test('individual table finishes use a stable key and never attach to replacement tables or GA',()=>{
+    const hall=build('table','rear',0,rect,{}, {base,sections:{},lights:[]});
+    const key=hall.layoutObjects[0].tableKey;
+    const table={...base,table:'linen',candles:false};
+    const saved=edit(hall,s=>{s.finishes.tables={[key]:table,unknown:table}});
+    assert.deepEqual(saved.hallDesign.scene.finishes.tables,{[key]:table});
+    saved.layoutObjects[0].label='T7';
+    assert.deepEqual(reopen(saved).state.finishes.tables,{[key]:table});
+    const vacant=edit(saved,s=>{s.kindOf['p1-0-0']='off'});
+    assert.equal(vacant.hallDesign.scene.finishes.tables,undefined);
+    const ga=build('ga','rear',0,rect,{}, {base,sections:{},lights:[]});
+    assert.equal(edit(ga,()=>{}).hallDesign.scene.finishes.seats,undefined);
+});
 test('deleting the last seated surface needs a named confirmation and survives undo and redo only in this draft',()=>{
     const hall=build('num','rear',0,rect);
     let before,after;

@@ -1,4 +1,5 @@
 import {inventoryNames,writeLinked} from './hall-shared.js';
+import {sceneFinishes} from './hall-finishes.js';
 // All geometry here is in metres until the final conversion to layout pixels.
 // Coordinates are transformed once for the room, inventory and mobile scene together.
 export function hallPayload({hall, state, ring, line, stage, walk, entries, spots, height, names, colors, layout}) {
@@ -129,6 +130,7 @@ export function hallPayload({hall, state, ring, line, stage, walk, entries, spot
     if(seats.length>5000)throw Error('الحد الأعلى 5,000 مقعد. قلّل عدد الصفوف أو المقاعد.');
     const {shape:roomShape,w,l,h,look,stage:stageSettings,items}=state;
     const options={shape:roomShape,w,l,h,look,stage:stageSettings,items};
+    if(state.finishes)scene.finishes=sceneFinishes(state.finishes,xy,[...loaded,...placed]);
     scene.chairShapes=Object.fromEntries([...loaded,...placed].filter(e=>e.kind==='num'&&state.info[e.sourceKey??e.key]?.chairShape)
         .map(e=>[e.name,state.info[e.sourceKey??e.key].chairShape]));
     return {layoutWidth,layoutHeight,stands,sections,seats,layoutObjects,stagePoints:shape.map(xy),
